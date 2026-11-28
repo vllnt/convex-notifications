@@ -238,7 +238,7 @@ Component errors are `ConvexError`s with `data: { code, message }`:
 | `FANOUT_TOO_LARGE`    | `deliver`                | The recipient array had more entries than the client's `maxFanOut`.           |
 | `INVALID_MAX_FANOUT`  | `deliver`                | The `maxFanOut` sent to the component was not an integer from 1 to 500.      |
 | `INVALID_TYPE`        | `deliver`                | `type` was empty or over 512 characters (Unicode code points).                |
-| `INVALID_SUBJECT_REF` | `deliver`, `markAllRead` | A `subjectRef` was empty (both) or over 512 characters, in Unicode code points (`deliver` only). |
+| `INVALID_SUBJECT_REF` | `deliver`, `markAllRead` | A `subjectRef` was empty. `deliver` also throws it for one over 512 characters (Unicode code points). |
 | `INVALID_BATCH`       | `markAllRead`, `purge`   | `batch` was not an integer from 1 to 500.                                     |
 | `INVALID_BEFORE`      | `purge`                  | `before` was not finite.                                                      |
 | `NOT_FOUND`           | `markRead`               | No notification has this id (for the given `subjectRef`, if passed).         |
