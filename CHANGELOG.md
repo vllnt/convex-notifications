@@ -4,8 +4,6 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
 ## [0.2.0] - 2026-11-28
 
 ### Added
@@ -18,15 +16,13 @@ All notable changes to this project are documented here. The format is based on
 - `INVALID_TYPE` and `INVALID_SUBJECT_REF` error codes.
 - The npm package ships `docs/API.md`, `CHANGELOG.md` and `llms.txt`, so coding agents can read
   docs that match the installed version under `node_modules/@vllnt/convex-notifications/`.
-  `llms.txt` links shipped files relatively, and a test fails CI when one is missing from the
-  tarball.
+  `llms.txt` links shipped files relatively.
 - Agent-first docs: the README follows the shared @vllnt section order (For coding agents, When
   to use, Install, Quick start, API, Common tasks, Errors and fixes, Limits and gotchas,
   Compatibility, Testing, Security, Related packages, Contributing, Links, License), with an API
   table of every export and an errors table of every error code. `docs/API.md` has one heading
   per export, and `llms.txt` adds When to use, a link to the errors table and the vllnt
   Ecosystem block.
-- A docs contract test runs on the packed package in CI and before every publish.
 - TSDoc `@see https://oss.vllnt.com/packages/convex-notifications` on `Notifications`, and a
   summary on the `convex.config` default export.
 
@@ -39,10 +35,17 @@ All notable changes to this project are documented here. The format is based on
   `deliver`. Rows stored by 0.1.x with a longer ref stay readable and can be marked read and
   purged (`markRead`, `markAllRead`, `get`, `list`, `unreadCount` and `purge` do not check the
   length); a new `deliver` with such a ref throws.
-- Releases are tag-driven through `.github/workflows/publish.yml` (trusted publishing with
-  provenance); actions are pinned to commit SHAs and local publish scripts are removed.
-- Every push to `main` publishes a `canary` build; the repository-variable gate on canary
-  publishing is removed.
+- **Breaking:** `deliver` rejects an empty `type` (`INVALID_TYPE`) or `subjectRef`
+  (`INVALID_SUBJECT_REF`), and `markAllRead` rejects an empty `subjectRef`
+  (`INVALID_SUBJECT_REF`); 0.1.0 wrote rows no recipient could be addressed by. Skip the call, or
+  pass a real recipient and type tag. Rows that 0.1.0 stored with an empty `subjectRef` stay
+  readable with `get` and `list`, and `markRead` by id and `purge` still work on them.
+- `engines.node` is `>=20` (was `>=18`), because `convex` 1.45, the lowest supported peer,
+  declares Node.js `>=20`. Use Node.js 20 or newer (22 or newer for `convex` 1.49 and newer).
+- The peer range stays `convex@^1.45.0`. The runtime dependency `@convex-dev/aggregate` moves
+  from `^0.3.0` to `^0.3.4`.
+- Every push to `main` publishes a build under the `canary` dist-tag, and stable releases are
+  published from a version tag with npm provenance.
 - `homepage` points to https://oss.vllnt.com/packages/convex-notifications.
 - `package.json` `description` and README and `llms.txt` summaries are one sentence: "TypeScript
   Convex component for in-app notification inboxes: fan-out delivery, read/unread state, unread
@@ -50,28 +53,15 @@ All notable changes to this project are documented here. The format is based on
   `in-app-notifications`.
 - Docs corrections: `unreadCount` reads the nested aggregate, not an index; the built-in purge
   cron cannot be lengthened, so a custom `before` only deletes sooner; `markAllRead` shares one
-  `readAt` per batch, not per call; Related packages lists only `@convex-dev/aggregate`, the one
-  package this component uses in code. Runtime code and the peer range are unchanged; `dist`
-  differs only in comments and source maps.
-- CI type-checks test files and the example app, and every publish first installs the packed
-  tarball in a consumer on `convex` 1.45.0 and runs a host-app `convex-test` through `register(t)`.
-- Upgrade development dependencies (`vitest` and `@vitest/coverage-v8` 5.1.1, `vite` 8.3.8,
-  `convex-test` 0.0.73, `convex` 1.51, `prettier` 3.10.1, `eslint` 10.15.0,
-  `@vllnt/typescript` 3.0.0) and `@convex-dev/aggregate` to 0.3.4, and the package manager to
-  pnpm 10.34.9.
-- Patch the `deepmerge-ts` advisory in the lint toolchain through `pnpm.overrides`.
-- The 7-day release-age gate for dependency installs is read from `pnpm-workspace.yaml`, where
-  pnpm 10 applies it.
-- Internal: CI and publish set up pnpm through Corepack (the `packageManager` pnpm), so every
-  action in `ci.yml` and `publish.yml` is GitHub's own and pinned to a commit; superseded pull
-  request CI runs are cancelled; the package test's consumer uses the repo's pnpm; there is no
-  update bot, and dependency updates are a manual pass under the 7-day rule.
+  `readAt` per batch, not per call; only `deliver` and `markAllRead` check refs (`get`, `list` and
+  `unreadCount` accept an empty or long ref); Related packages lists only
+  `@convex-dev/aggregate`, the one package this component uses in code.
+- Internal: CI type-checks tests and the example app and runs a docs contract test; every publish
+  first tests the packed tarball in a consumer on `convex` 1.45.0; development dependencies,
+  pnpm and the 7-day release-age gate are updated; more behaviour tests.
 
 ### Fixed
 
-- `deliver` rejects an empty `type` or `subjectRef`, and `markAllRead` rejects an empty
-  `subjectRef`, instead of writing unaddressable rows. This can break a host that sent empty
-  values; they now fail with `INVALID_TYPE` / `INVALID_SUBJECT_REF`.
 - `@vllnt/convex-notifications/test` and the component sources use `.js` relative imports and
   reference Vite's types, so they type-check for consumers on `moduleResolution` `bundler` and
   `nodenext`.

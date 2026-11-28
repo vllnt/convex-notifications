@@ -318,8 +318,10 @@ Convex argument validation before the component runs.
   as Unicode code points (an emoji is one character, though it is two UTF-16
   units in `string.length`), with `INVALID_TYPE` / `INVALID_SUBJECT_REF`. Only
   `deliver` enforces the cap: `markRead`, `markAllRead`, `get`, `list` and
-  `unreadCount` accept any non-empty ref, so rows stored before 0.2.0 with a
-  longer ref stay readable and can be marked read and purged.
+  `unreadCount` accept a ref of any length, so rows stored before 0.2.0 with a
+  longer ref stay readable and can be marked read, and `purge` deletes them like
+  any other read row. `markAllRead` rejects only an empty ref; `get`, `list` and
+  `unreadCount` accept an empty one too.
 - `markAllRead` and `purge` handle `batch` rows per transaction (default 200, at
   most 500) and return only the first batch's count. Later batches run in
   scheduled mutations, so a query right after the call can still see unread or
@@ -349,8 +351,8 @@ Convex argument validation before the component runs.
 
 - Peer dependency: `convex@^1.45.0`. CI runs the unit tests on the locked convex
   version (1.51.0), and type-checks and runs the packed package on convex 1.45.0.
-- Node.js: `package.json` `engines` is `>=18`, but `convex` itself needs Node.js
-  `>=20` (1.45 to 1.48) or `>=22` (1.49 and newer). ES modules only.
+- Node.js: `>=20` (`package.json` `engines`), the lowest Node.js that `convex`
+  1.45 supports. `convex` 1.49 and newer needs Node.js `>=22`. ES modules only.
 - TypeScript: the package test type-checks the packed package with TypeScript
   6.0.2 and 7.0.2, with `moduleResolution` `bundler` and `nodenext`.
 - Runtime dependency: `@convex-dev/aggregate` `^0.3.4`, mounted inside this
@@ -434,8 +436,9 @@ This repository's own tests use the simulated `convex-test` runtime
 - Its tables are reachable only through the component's functions; it never
   reads or writes host tables.
 - `subjectRef`, `type` and `payload` are opaque to the component. It stores them
-  as given and checks only that `subjectRef` and `type` are non-empty and, in
-  `deliver`, at most 512 characters (Unicode code points).
+  as given. `deliver` checks only that `subjectRef` and `type` are non-empty and
+  at most 512 characters (Unicode code points); `markAllRead` checks only that
+  `subjectRef` is non-empty.
 
 Report vulnerabilities as described in
 [SECURITY.md](https://github.com/vllnt/convex-notifications/blob/main/SECURITY.md).

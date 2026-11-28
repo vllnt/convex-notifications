@@ -167,6 +167,31 @@ describe("notifications — fan-out", () => {
     expect(await t.query(api.example.unreadCount, { subjectRef: "c" })).toBe(1);
   });
 
+  test("deliver returns ids in recipient order and the rows share one createdAt", async () => {
+    const t = setup();
+    vi.setSystemTime(5_000);
+    const { notificationIds } = await t.mutation(api.example.deliver, {
+      subjectRefs: ["c", "a", "b"],
+      type: "t",
+    });
+    const rows = await Promise.all(
+      notificationIds.map((notificationId) => t.query(api.example.get, { notificationId })),
+    );
+    expect(rows.map((row) => row?.subjectRef)).toEqual(["c", "a", "b"]);
+    expect(rows.every((row) => row?.createdAt === 5_000)).toBe(true);
+  });
+
+  test("a fan-out of exactly maxFanOut is accepted, and maxFanOut 1 and 500 construct", async () => {
+    const t = setup();
+    const { notificationIds } = await t.mutation(api.example.deliverStrict, {
+      subjectRefs: ["a", "b"],
+      payload: { actor: "x" },
+    });
+    expect(notificationIds).toHaveLength(2);
+    expect(() => new Notifications({} as never, { maxFanOut: 1 })).not.toThrow();
+    expect(() => new Notifications({} as never, { maxFanOut: 500 })).not.toThrow();
+  });
+
   test("an empty fan-out is rejected", async () => {
     const t = setup();
     await expect(
@@ -243,6 +268,24 @@ describe("notifications — adversarial", () => {
     expect(
       await t.query(api.example.unreadCount, { subjectRef: "nobody" }),
     ).toBe(0);
+  });
+
+  test("list, get and unreadCount accept an empty subjectRef and return empty results", async () => {
+    const t = setup();
+    const { notificationIds } = await t.mutation(api.example.deliverOne, {
+      subjectRef: "u1",
+      type: "t",
+    });
+    expect(await t.query(api.example.unreadCount, { subjectRef: "" })).toBe(0);
+    const page = await t.query(api.example.list, {
+      subjectRef: "",
+      paginationOpts: { cursor: null, numItems: 10 },
+    });
+    expect(page.page).toEqual([]);
+    expect(page.isDone).toBe(true);
+    expect(
+      await t.query(api.example.get, { notificationId: firstId(notificationIds), subjectRef: "" }),
+    ).toBeNull();
   });
 });
 
@@ -452,6 +495,34 @@ describe("notifications — list (paginated, newest first, unread filter)", () =
     expect(second.isDone).toBe(true);
   });
 
+  test("unreadOnly pages newest first with a continue cursor", async () => {
+    const t = setup();
+    for (let i = 0; i < 4; i++) {
+      vi.setSystemTime(i);
+      const { notificationIds } = await t.mutation(api.example.deliverOne, {
+        subjectRef: "u1",
+        type: `t${i}`,
+      });
+      if (i === 2) {
+        await t.mutation(api.example.markRead, { notificationId: firstId(notificationIds) });
+      }
+    }
+    const first = await t.query(api.example.list, {
+      subjectRef: "u1",
+      unreadOnly: true,
+      paginationOpts: { cursor: null, numItems: 2 },
+    });
+    expect(first.page.map((n) => n.type)).toEqual(["t3", "t1"]);
+    expect(first.isDone).toBe(false);
+    const second = await t.query(api.example.list, {
+      subjectRef: "u1",
+      unreadOnly: true,
+      paginationOpts: { cursor: first.continueCursor, numItems: 2 },
+    });
+    expect(second.page.map((n) => n.type)).toEqual(["t0"]);
+    expect(second.isDone).toBe(true);
+  });
+
   test("a subject's list never spans another subject's rows", async () => {
     const t = setup();
     await t.mutation(api.example.deliverOne, { subjectRef: "u1", type: "mine" });
@@ -540,6 +611,24 @@ describe("notifications — payload validator (strict client)", () => {
       }),
     ).rejects.toThrow(/invalid payload/);
     expect(await t.query(api.example.unreadCount, { subjectRef: "u1" })).toBe(0);
+  });
+
+  test("a stored payload failing the host validator makes get and list throw", async () => {
+    const t = setup();
+    const { notificationIds } = await t.mutation(api.example.deliverOne, {
+      subjectRef: "u1",
+      type: "t",
+      payload: "not an actor object",
+    });
+    await expect(
+      t.query(api.example.getStrict, { notificationId: firstId(notificationIds) }),
+    ).rejects.toThrow(/invalid payload/);
+    await expect(
+      t.query(api.example.listStrict, {
+        subjectRef: "u1",
+        paginationOpts: { cursor: null, numItems: 10 },
+      }),
+    ).rejects.toThrow(/invalid payload/);
   });
 });
 

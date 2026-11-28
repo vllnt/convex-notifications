@@ -173,6 +173,12 @@ export const getStrict = query({
   handler: (ctx, a) => strictInbox.get(ctx, a.notificationId),
 });
 
+export const listStrict = query({
+  args: { subjectRef: v.string(), paginationOpts: paginationOptsValidator },
+  returns: paginated,
+  handler: (ctx, a) => strictInbox.list(ctx, a.subjectRef, a.paginationOpts),
+});
+
 /**
  * Host-side preference helper — writes the host's own `prefs` table, completely
  * outside the component's sandbox, proving host/component table isolation.
