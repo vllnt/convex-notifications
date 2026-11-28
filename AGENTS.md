@@ -105,6 +105,11 @@ mounts a second instance (`app.use(component, { name })`) for a static partition
   client's cap (`FANOUT_TOO_LARGE`, default 256) so one mutation never amplifies past the transaction
   write budget; a host fanning out wider batches its own calls.
 
+- **Stored-ref length cap (`MAX_REF_LENGTH` 512):** `deliver` rejects a `type` / `subjectRef` over 512
+  Unicode code points (`INVALID_TYPE` / `INVALID_SUBJECT_REF`) to bound index and aggregate key size.
+  Only `deliver` stores refs, so only it is capped; read paths and `markAllRead` accept longer refs so
+  rows stored before 0.2.0 stay readable, markable and purgeable.
+
 - **Typed-generic opaque data, never `v.any()` dumped raw:** `payload` rides through the single
   documented `jsonValue` alias and is narrowed to `TPayload` by a host parser at the client boundary on
   both write and read — no unchecked cast.

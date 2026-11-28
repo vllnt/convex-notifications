@@ -93,7 +93,7 @@ Full reference: [docs/API.md](docs/API.md).
 | Export                                                                              | Import from                                         | What it does                                                         |
 | ----------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------- |
 | [`Notifications`](docs/API.md#notifications)                                        | `@vllnt/convex-notifications`                       | Host client: `new Notifications(components.notifications, options?)` |
-| [`deliver(ctx, subjects, type, payload?)`](docs/API.md#deliver)                     | `Notifications` method, mutation                    | One unread notification per recipient; returns `{ notificationIds }` |
+| [`deliver(ctx, subjects, type, payload?)`](docs/API.md#deliver)                     | `Notifications` method, mutation                    | One unread notification per recipient (refs and `type` at most 512 characters); returns `{ notificationIds }` |
 | [`markRead(ctx, notificationId, opts?)`](docs/API.md#markread)                      | `Notifications` method, mutation                    | Mark one read (idempotent); returns `null`                           |
 | [`markAllRead(ctx, subjectRef, opts?)`](docs/API.md#markallread)                    | `Notifications` method, mutation                    | Mark all of a recipient's unread read, in batches; returns `number`  |
 | [`get(ctx, notificationId, opts?)`](docs/API.md#get)                                | `Notifications` method, query                       | One notification or `null`                                           |
@@ -294,8 +294,8 @@ export const announce = internalMutation({
 | `EMPTY_FANOUT`               | `deliver requires at least one subjectRef`             | `deliver` got an empty recipient array                                                     | Skip the call when there is nobody to notify                                           |
 | `FANOUT_TOO_LARGE`           | `deliver fan-out of <n> exceeds maxFanOut <max>`       | More recipients than the client's `maxFanOut` (default 256; duplicates count)              | Split across scheduled mutations (see Common tasks), or raise `maxFanOut` (at most 500) |
 | `INVALID_MAX_FANOUT`         | `maxFanOut must be an integer between 1 and 500`       | A direct call to the component's `deliver` passed a bad `maxFanOut`                        | Call through the `Notifications` client, or pass an integer from 1 to 500              |
-| `INVALID_TYPE`               | `type must be a non-empty string`                      | `deliver` got `type: ""`                                                                   | Pass a non-empty type tag                                                              |
-| `INVALID_SUBJECT_REF`        | `subjectRef must be a non-empty string`                | `deliver` got `""` among the recipients, or `markAllRead` got `""`                         | Pass non-empty recipient refs; nothing is written when this is thrown                  |
+| `INVALID_TYPE`               | `type must be a non-empty string`, or `type must be at most 512 characters (Unicode code points)` | `deliver` got `type: ""`, or a `type` over 512 Unicode code points                 | Pass a non-empty type tag of at most 512 characters; shorten or hash a longer one      |
+| `INVALID_SUBJECT_REF`        | `subjectRef must be a non-empty string`, or `subjectRef must be at most 512 characters (Unicode code points)` | `deliver` got `""` or a ref over 512 Unicode code points among the recipients, or `markAllRead` got `""` | Pass non-empty recipient refs of at most 512 characters (shorten or hash longer ones); nothing is written when this is thrown |
 | `INVALID_BATCH`              | `batch must be an integer between 1 and 500`           | `markAllRead` or `purge` got a `batch` that is not an integer from 1 to 500               | Omit `batch` (default 200) or pass an integer from 1 to 500                            |
 | `INVALID_BEFORE`             | `before must be finite`                                | `purge` got `before` as `NaN` or `Infinity`                                                | Pass a finite millisecond timestamp, or omit it for the 30-day default                 |
 | `NOT_FOUND`                  | `notification "<id>" not found`                        | `markRead` got an unknown id, or an id addressed to a different `subjectRef` than passed   | Check the id and recipient; `get` returns `null` in the same cases                     |
@@ -312,6 +312,12 @@ Convex argument validation before the component runs.
   notifications.
 - `deliver` is not idempotent. Calling it again, or retrying a producer, creates
   new notifications.
+- `deliver` rejects a `type` or `subjectRef` longer than 512 characters, counted
+  as Unicode code points (an emoji is one character, though it is two UTF-16
+  units in `string.length`), with `INVALID_TYPE` / `INVALID_SUBJECT_REF`. Only
+  `deliver` enforces the cap: `markRead`, `markAllRead`, `get`, `list` and
+  `unreadCount` accept any non-empty ref, so rows stored before 0.2.0 with a
+  longer ref stay readable and can be marked read and purged.
 - `markAllRead` and `purge` handle `batch` rows per transaction (default 200, at
   most 500) and return only the first batch's count. Later batches run in
   scheduled mutations, so a query right after the call can still see unread or
@@ -426,7 +432,8 @@ This repository's own tests use the simulated `convex-test` runtime
 - Its tables are reachable only through the component's functions; it never
   reads or writes host tables.
 - `subjectRef`, `type` and `payload` are opaque to the component. It stores them
-  as given and checks only that `subjectRef` and `type` are non-empty.
+  as given and checks only that `subjectRef` and `type` are non-empty and, in
+  `deliver`, at most 512 characters (Unicode code points).
 
 Report vulnerabilities as described in
 [SECURITY.md](https://github.com/vllnt/convex-notifications/blob/main/SECURITY.md).

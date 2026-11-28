@@ -185,7 +185,9 @@ export class Notifications<TPayload = unknown> {
    * single opaque `subjectRef` or an array of them; `type` tags the
    * notification; `payload` is opaque host data validated against
    * `payloadValidator` before storage. Returns one minted `notificationId` per
-   * recipient, in order. Rejects an empty or over-`maxFanOut` recipient set.
+   * recipient, in order. Rejects an empty or over-`maxFanOut` recipient set,
+   * and a `type` or `subjectRef` that is empty or over 512 characters (Unicode
+   * code points) with `INVALID_TYPE` / `INVALID_SUBJECT_REF`.
    */
   async deliver(
     ctx: RunMutationCtx,

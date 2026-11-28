@@ -30,4 +30,10 @@ export const MAX_FANOUT = 500;
 /** Maximum rows mutated by one maintenance transaction. */
 export const MAX_PURGE_BATCH = 500;
 
+/**
+ * Maximum length of a `subjectRef` or `type` that `deliver` stores, in Unicode
+ * code points (an emoji counts as one). Bounds the key size each delivered row
+ * adds to the inbox indexes and the unread aggregate. Read paths and
+ * `markAllRead` accept longer refs, so rows stored before the cap stay usable.
+ */
 export const MAX_REF_LENGTH = 512;

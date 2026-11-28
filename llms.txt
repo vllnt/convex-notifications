@@ -10,6 +10,10 @@ from host mutations and queries. Methods: `deliver`, `markRead`, `markAllRead`,
 `get`, `list`, `unreadCount`, `purge`. `deliver(ctx, subjectRef | subjectRefs, type, payload?)`
 writes one unread notification per recipient and returns their minted
 `notificationIds`; it is not idempotent and does not deduplicate recipients.
+`deliver` rejects a `type` (`INVALID_TYPE`) or `subjectRef`
+(`INVALID_SUBJECT_REF`) that is empty or longer than 512 characters, counted as
+Unicode code points; the other methods accept longer refs stored by older
+versions.
 `maxFanOut` defaults to 256 (integer 1 to 500; an invalid value throws
 `RangeError` in the constructor). `list` pages newest first, all or
 `{ unreadOnly: true }`; views carry `readAt` (absent while unread), not a `read`

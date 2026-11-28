@@ -1,10 +1,16 @@
 import { convexTest } from "convex-test";
+import { DirectAggregate } from "@convex-dev/aggregate";
+import { ConvexError, v } from "convex/values";
+import type { FunctionReference } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "./_generated/api";
 import schema from "./schema";
 import { register } from "../../src/test";
 import { Notifications } from "../../src/client";
-import { MAX_REF_LENGTH } from "../../src/shared";
+import { DEFAULT_RETENTION_MS, MAX_REF_LENGTH } from "../../src/shared";
+import componentSchema from "../../src/component/schema";
+import { components as componentInternals } from "../../src/component/_generated/api";
+import { mutation as componentMutation } from "../../src/component/_generated/server";
 import crons, {
   PURGE_BATCH,
   PURGE_INTERVAL,
@@ -17,6 +23,62 @@ function firstId(ids: string[]): string {
   const [id] = ids;
   if (id === undefined) throw new Error("deliver returned no notification id");
   return id;
+}
+
+/** Asserts that `promise` rejects with a `ConvexError` whose `data.code` is `code`. */
+async function expectErrorCode(promise: Promise<unknown>, code: string): Promise<void> {
+  const error: unknown = await promise.then(
+    () => undefined,
+    (reason: unknown) => reason,
+  );
+  if (!(error instanceof ConvexError)) {
+    throw new Error(`expected a ConvexError with code ${code}, got ${String(error)}`);
+  }
+  expect(error.data).toMatchObject({ code });
+}
+
+/**
+ * Test-only stand-in for an older component version (0.1.x) that stored any
+ * `subjectRef` / `type` length: writes the row and its unread-aggregate entry
+ * exactly as that version's `deliver` did, with no length check.
+ */
+const legacyAggregate = new DirectAggregate<{ Key: number; Id: string; Namespace: string }>(
+  componentInternals.aggregate as never,
+);
+const legacySeed = componentMutation({
+  args: { notificationId: v.string(), subjectRef: v.string(), type: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const createdAt = Date.now();
+    await ctx.db.insert("notifications", { ...args, read: false, createdAt });
+    await legacyAggregate.insert(ctx, {
+      namespace: args.subjectRef,
+      key: createdAt,
+      id: args.notificationId,
+    });
+    return null;
+  },
+});
+const componentModules = import.meta.glob("../../src/component/**/*.ts");
+type LegacySeedApi = {
+  legacySeed: {
+    seed: FunctionReference<
+      "mutation",
+      "public",
+      { notificationId: string; subjectRef: string; type: string },
+      null
+    >;
+  };
+};
+
+/** Like `setup()`, with the test-only `legacySeed:seed` module added to the default mount. */
+function setupWithLegacySeed() {
+  const t = setup();
+  const mount = t.registerComponent<LegacySeedApi>("notifications", componentSchema, {
+    ...componentModules,
+    "../../src/component/legacySeed.ts": async () => ({ seed: legacySeed }),
+  });
+  return { t, legacySeedRef: mount.legacySeed.seed };
 }
 
 function setup() {
@@ -236,29 +298,89 @@ describe("notifications — empty-string input", () => {
     expect(await t.query(api.example.unreadCount, { subjectRef: "u1" })).toBe(0);
   });
 
-  test("deliver and markAllRead reject a type or subjectRef over the length cap", async () => {
-    const t = setup();
-    const long = "x".repeat(MAX_REF_LENGTH + 1);
-    await expect(
-      t.mutation(api.example.deliverOne, { subjectRef: "u1", type: long }),
-    ).rejects.toThrow(/INVALID_TYPE/);
-    await expect(
-      t.mutation(api.example.deliver, { subjectRefs: ["u1", long], type: "t" }),
-    ).rejects.toThrow(/INVALID_SUBJECT_REF/);
-    await expect(
-      t.mutation(api.example.markAllRead, { subjectRef: long }),
-    ).rejects.toThrow(/INVALID_SUBJECT_REF/);
-    expect(await t.query(api.example.unreadCount, { subjectRef: "u1" })).toBe(0);
-    const max = "x".repeat(MAX_REF_LENGTH);
-    await t.mutation(api.example.deliverOne, { subjectRef: max, type: max });
-    expect(await t.query(api.example.unreadCount, { subjectRef: max })).toBe(1);
-  });
-
   test("markAllRead rejects an empty subjectRef", async () => {
     const t = setup();
     await expect(
       t.mutation(api.example.markAllRead, { subjectRef: "" }),
     ).rejects.toThrow(/INVALID_SUBJECT_REF/);
+  });
+});
+
+describe("notifications — ref length cap (512 Unicode code points, deliver only)", () => {
+  const ascii = (n: number): string => "x".repeat(n);
+  /** U+1F600 is one character (code point) but two UTF-16 code units. */
+  const emoji = (n: number): string => "\u{1F600}".repeat(n);
+
+  test("deliver accepts a type and subjectRef of exactly 512 characters (ASCII and emoji)", async () => {
+    const t = setup();
+    for (const ref of [ascii(MAX_REF_LENGTH), emoji(MAX_REF_LENGTH)]) {
+      const { notificationIds } = await t.mutation(api.example.deliverOne, {
+        subjectRef: ref,
+        type: ref,
+      });
+      const row = await t.query(api.example.get, { notificationId: firstId(notificationIds) });
+      expect(row?.subjectRef).toBe(ref);
+      expect(row?.type).toBe(ref);
+      expect(await t.query(api.example.unreadCount, { subjectRef: ref })).toBe(1);
+    }
+    expect(emoji(MAX_REF_LENGTH)).toHaveLength(2 * MAX_REF_LENGTH);
+  });
+
+  test("deliver rejects a 513-character type with INVALID_TYPE and subjectRef with INVALID_SUBJECT_REF (ASCII and emoji)", async () => {
+    const t = setup();
+    for (const long of [ascii(MAX_REF_LENGTH + 1), emoji(MAX_REF_LENGTH + 1)]) {
+      await expectErrorCode(
+        t.mutation(api.example.deliverOne, { subjectRef: "u1", type: long }),
+        "INVALID_TYPE",
+      );
+      await expectErrorCode(
+        t.mutation(api.example.deliver, { subjectRefs: ["u1", long], type: "t" }),
+        "INVALID_SUBJECT_REF",
+      );
+    }
+    expect(await t.query(api.example.unreadCount, { subjectRef: "u1" })).toBe(0);
+    const page = await t.query(api.example.list, {
+      subjectRef: "u1",
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(page.page).toHaveLength(0);
+  });
+
+  test("an inbox stored by an older version with refs over the cap stays readable, markable and purgeable", async () => {
+    const { t, legacySeedRef } = setupWithLegacySeed();
+    const longRef = ascii(MAX_REF_LENGTH + 100);
+    const longType = emoji(MAX_REF_LENGTH + 1);
+    const seed = (notificationId: string) =>
+      t.mutation(legacySeedRef, { notificationId, subjectRef: longRef, type: longType });
+    await seed("old-1");
+    await seed("old-2");
+
+    expect(await t.query(api.example.unreadCount, { subjectRef: longRef })).toBe(2);
+    const page = await t.query(api.example.list, {
+      subjectRef: longRef,
+      paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(page.page.map((n) => n.notificationId).sort()).toEqual(["old-1", "old-2"]);
+    expect(page.page.every((n) => n.type === longType)).toBe(true);
+    const one = await t.query(api.example.get, { notificationId: "old-1", subjectRef: longRef });
+    expect(one?.subjectRef).toBe(longRef);
+
+    vi.setSystemTime(1_000);
+    await t.mutation(api.example.markRead, { notificationId: "old-1", subjectRef: longRef });
+    expect(await t.query(api.example.unreadCount, { subjectRef: longRef })).toBe(1);
+    expect(await t.mutation(api.example.markAllRead, { subjectRef: longRef })).toBe(1);
+    expect(await t.query(api.example.unreadCount, { subjectRef: longRef })).toBe(0);
+    expect((await t.query(api.example.get, { notificationId: "old-2" }))?.readAt).toBe(1_000);
+
+    vi.setSystemTime(1_000 + DEFAULT_RETENTION_MS);
+    expect(await t.mutation(api.example.purge, {})).toBe(2);
+    expect(await t.query(api.example.get, { notificationId: "old-1" })).toBeNull();
+    expect(await t.query(api.example.get, { notificationId: "old-2" })).toBeNull();
+
+    await expectErrorCode(
+      t.mutation(api.example.deliverOne, { subjectRef: longRef, type: "t" }),
+      "INVALID_SUBJECT_REF",
+    );
   });
 });
 
