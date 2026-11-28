@@ -32,6 +32,13 @@ All notable changes to this project are documented here. The format is based on
 
 ### Changed
 
+- **Breaking:** `deliver` rejects a `type` longer than 512 characters with `INVALID_TYPE` and a
+  `subjectRef` longer than 512 characters with `INVALID_SUBJECT_REF`, so oversized refs never
+  reach storage, the inbox indexes or the unread aggregate. Characters are Unicode code points (an
+  emoji counts as one). Shorten or hash refs and types over 512 characters before calling
+  `deliver`. Rows stored by 0.1.x with a longer ref stay readable and can be marked read and
+  purged (`markRead`, `markAllRead`, `get`, `list`, `unreadCount` and `purge` do not check the
+  length); a new `deliver` with such a ref throws.
 - Releases are tag-driven through `.github/workflows/publish.yml` (trusted publishing with
   provenance); actions are pinned to commit SHAs and local publish scripts are removed.
 - Every push to `main` publishes a `canary` build; the repository-variable gate on canary

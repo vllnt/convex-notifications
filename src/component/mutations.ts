@@ -2,7 +2,7 @@ import { DirectAggregate } from "@convex-dev/aggregate";
 import { ConvexError, v } from "convex/values";
 import { api, components } from "./_generated/api.js";
 import { mutation } from "./_generated/server.js";
-import { DEFAULT_RETENTION_MS, MAX_FANOUT, MAX_PURGE_BATCH } from "../shared.js";
+import { DEFAULT_RETENTION_MS, MAX_FANOUT, MAX_PURGE_BATCH, MAX_REF_LENGTH } from "../shared.js";
 import { jsonValue } from "./validators.js";
 
 type UnreadAggregate = { Key: number; Id: string; Namespace: string };
@@ -24,6 +24,28 @@ function requireText(value: string, code: string, name: string): void {
 }
 
 /**
+ * Whether `value` is longer than `MAX_REF_LENGTH` Unicode code points. A code
+ * point is at most two UTF-16 code units, so only lengths between the cap and
+ * twice the cap need counting.
+ */
+function exceedsRefLength(value: string): boolean {
+  if (value.length <= MAX_REF_LENGTH) return false;
+  if (value.length > 2 * MAX_REF_LENGTH) return true;
+  return [...value].length > MAX_REF_LENGTH;
+}
+
+/** `requireText` plus the stored-ref cap; only `deliver` writes refs, so only it calls this. */
+function requireStoredRef(value: string, code: string, name: string): void {
+  requireText(value, code, name);
+  if (exceedsRefLength(value)) {
+    throw new ConvexError({
+      code,
+      message: `${name} must be at most ${MAX_REF_LENGTH} characters (Unicode code points)`,
+    });
+  }
+}
+
+/**
  * Deliver one notification to each of `subjectRefs` — the directed-inbox
  * fan-out. Every recipient gets its own freshly-minted `notificationId`
  * (component-generated via `crypto.randomUUID()`; the host names the recipient,
@@ -36,8 +58,9 @@ function requireText(value: string, code: string, name: string): void {
  * `ConvexError({ code: "FANOUT_TOO_LARGE" })` so a runaway fan-out can never
  * silently amplify one mutation past the transaction write budget.
  *
- * Rejects an empty `type` (`INVALID_TYPE`) and any empty `subjectRef`
- * (`INVALID_SUBJECT_REF`) before writing anything.
+ * Rejects an empty `type` (`INVALID_TYPE`) or `subjectRef`
+ * (`INVALID_SUBJECT_REF`), or one over `MAX_REF_LENGTH` (512) Unicode code
+ * points, before writing anything.
  *
  * @returns the minted `notificationId`s, one per recipient, in `subjectRefs`
  *   order.
@@ -70,9 +93,9 @@ export const deliver = mutation({
       });
     }
 
-    requireText(args.type, "INVALID_TYPE", "type");
+    requireStoredRef(args.type, "INVALID_TYPE", "type");
     for (const subjectRef of args.subjectRefs) {
-      requireText(subjectRef, "INVALID_SUBJECT_REF", "subjectRef");
+      requireStoredRef(subjectRef, "INVALID_SUBJECT_REF", "subjectRef");
     }
 
     const now = Date.now();
