@@ -225,7 +225,7 @@ describe("notifications — fan-out", () => {
     expect(result).toEqual({ notificationIds: ["payload"] });
   });
 
-  test("payload copies over Convex's 16 MiB write limit throw PAYLOAD_TOO_LARGE before writing", async () => {
+  test("rows over Convex's 16 MiB write limit throw PAYLOAD_TOO_LARGE before writing", async () => {
     // transactionLimits: convex-test enforces Convex's 16 MiB per-transaction write limit.
     const t = convexTest({ schema, modules, transactionLimits: true });
     register(t);
@@ -240,11 +240,23 @@ describe("notifications — fan-out", () => {
       "PAYLOAD_TOO_LARGE",
     );
     expect(await t.query(api.example.unreadCount, { subjectRef: "user-0" })).toBe(0);
-    // A 40 KB payload fits: the check rejects only calls that cannot succeed.
+    // 256 copies of a 65,450-character payload stay under 16 MiB, but the rows do not:
+    // the row fields are counted too, so this gets the coded error, not Convex's uncoded one.
+    await expectErrorCode(
+      t.mutation(api.example.deliver, {
+        subjectRefs,
+        type: "announcement",
+        payload: "x".repeat(65_450),
+      }),
+      "PAYLOAD_TOO_LARGE",
+    );
+    expect(await t.query(api.example.unreadCount, { subjectRef: "user-0" })).toBe(0);
+    // A payload just under the real limit still fits: the check rejects only calls
+    // that cannot succeed.
     const { notificationIds } = await t.mutation(api.example.deliver, {
       subjectRefs,
       type: "announcement",
-      payload: "x".repeat(40_000),
+      payload: "x".repeat(64_700),
     });
     expect(notificationIds).toHaveLength(256);
   }, 60_000);

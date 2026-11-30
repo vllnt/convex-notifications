@@ -295,7 +295,7 @@ export const announce = internalMutation({
 | ---------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
 | `EMPTY_FANOUT`               | `deliver requires at least one subjectRef`             | `deliver` got an empty recipient array                                                     | Skip the call when there is nobody to notify                                           |
 | `FANOUT_TOO_LARGE`           | `deliver fan-out of <n> exceeds maxFanOut <max>`       | More recipients than the client's `maxFanOut` (default 256; duplicates count)              | Split across scheduled mutations (see Common tasks), or raise `maxFanOut` (at most 500) |
-| `PAYLOAD_TOO_LARGE`          | `deliver of a <bytes>-byte payload to <n> recipients exceeds 16777216 bytes` | Each recipient's row stores its own copy of `payload`, and the copies pass Convex's 16 MiB write limit for one transaction | Send fewer recipients per call (see Common tasks), or store the large content once in your own table and put its id in `payload` |
+| `PAYLOAD_TOO_LARGE`          | `deliver to <n> recipients would write <bytes> bytes, over the 16777216-byte limit` | Each recipient's row stores its own copy of `payload`, and the rows pass Convex's 16 MiB write limit for one transaction | Send fewer recipients per call (see Common tasks), or store the large content once in your own table and put its id in `payload` |
 | `INVALID_MAX_FANOUT`         | `maxFanOut must be an integer between 1 and 500`       | A direct call to the component's `deliver` passed a bad `maxFanOut`                        | Call through the `Notifications` client, or pass an integer from 1 to 500              |
 | `INVALID_TYPE`               | `type must be a non-empty string`, or `type must be at most 512 characters (Unicode code points)` | `deliver` got `type: ""`, or a `type` over 512 Unicode code points                 | Pass a non-empty type tag of at most 512 characters; shorten or hash a longer one      |
 | `INVALID_SUBJECT_REF`        | `subjectRef must be a non-empty string`, or `subjectRef must be at most 512 characters (Unicode code points)` | `deliver` got `""` or a ref over 512 Unicode code points among the recipients, or `markAllRead` got `""` | Pass non-empty recipient refs of at most 512 characters (shorten or hash longer ones); nothing is written when this is thrown |
@@ -315,10 +315,10 @@ Convex argument validation before the component runs.
   notifications.
 - `maxFanOut` caps the recipient count, not the bytes written. Each recipient's
   row stores its own copy of `payload`, and Convex allows 16 MiB written per
-  transaction, so keep `payload` size times recipients well under 16 MiB (rows,
-  indexes and the unread counter add more). A call whose payload copies alone
-  pass 16 MiB throws `PAYLOAD_TOO_LARGE` before writing; at the default 256
-  recipients that is a payload over about 64 KB.
+  transaction, so keep `payload` size times recipients well under 16 MiB
+  (system fields, indexes and the unread counter add more). A call whose rows
+  alone pass 16 MiB throws `PAYLOAD_TOO_LARGE` before writing; at the default 256
+  recipients that is a payload of about 64 KB.
 - `deliver` is not idempotent. Calling it again, or retrying a producer, creates
   new notifications.
 - `deliver` rejects a `type` or `subjectRef` longer than 512 characters, counted

@@ -8,8 +8,9 @@ All notable changes to this project are documented here. The format is based on
 
 ### Fixed
 
-- `deliver` now throws `ConvexError` `PAYLOAD_TOO_LARGE` before writing anything when the payload
-  size times the number of recipients passes Convex's 16 MiB write limit for one transaction. Before,
+- `deliver` now throws `ConvexError` `PAYLOAD_TOO_LARGE` before writing anything when the rows it
+  would write (each with its own copy of the payload) pass Convex's 16 MiB write limit for one
+  transaction. Before,
   `maxFanOut` capped only the recipient count, so a moderate payload (over about 64 KB at the default
   256 recipients) failed with Convex's uncoded "Wrote too much data" error. README and docs/API.md
   now explain the byte budget next to `maxFanOut`.

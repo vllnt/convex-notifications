@@ -4,7 +4,7 @@ import { api, components } from "./_generated/api.js";
 import { mutation } from "./_generated/server.js";
 import {
   DEFAULT_RETENTION_MS,
-  MAX_DELIVER_PAYLOAD_BYTES,
+  MAX_DELIVER_WRITE_BYTES,
   MAX_FANOUT,
   MAX_PURGE_BATCH,
   MAX_REF_LENGTH,
@@ -67,8 +67,8 @@ function requireStoredRef(value: string, code: string, name: string): void {
  * Rejects an empty `type` (`INVALID_TYPE`) or `subjectRef`
  * (`INVALID_SUBJECT_REF`), or one over `MAX_REF_LENGTH` (512) Unicode code
  * points, before writing anything. Every row stores its own copy of `payload`,
- * so a call whose copies alone pass Convex's 16 MiB write limit
- * (`MAX_DELIVER_PAYLOAD_BYTES`) throws `PAYLOAD_TOO_LARGE`, also before writing.
+ * so a call whose rows alone pass Convex's 16 MiB write limit
+ * (`MAX_DELIVER_WRITE_BYTES`) throws `PAYLOAD_TOO_LARGE`, also before writing.
  *
  * @returns the minted `notificationId`s, one per recipient, in `subjectRefs`
  *   order.
@@ -105,34 +105,38 @@ export const deliver = mutation({
     for (const subjectRef of args.subjectRefs) {
       requireStoredRef(subjectRef, "INVALID_SUBJECT_REF", "subjectRef");
     }
-    const payloadBytes = getConvexSize(args.payload);
-    if (payloadBytes * args.subjectRefs.length > MAX_DELIVER_PAYLOAD_BYTES) {
+    const now = Date.now();
+    const rows = args.subjectRefs.map((subjectRef) => ({
+      notificationId: crypto.randomUUID(),
+      subjectRef,
+      type: args.type,
+      read: false,
+      createdAt: now,
+    }));
+    // Bytes the rows themselves write (Convex also counts system fields, indexes
+    // and the unread counter, so this never exceeds what the insert writes). The
+    // payload field is the same in every row, so it is measured once.
+    const payloadField = getConvexSize({ payload: args.payload }) - getConvexSize({});
+    let rowBytes = 0;
+    for (const row of rows) {
+      rowBytes += getConvexSize(row) + payloadField;
+    }
+    if (rowBytes > MAX_DELIVER_WRITE_BYTES) {
       throw new ConvexError({
         code: "PAYLOAD_TOO_LARGE",
-        message: `deliver of a ${payloadBytes}-byte payload to ${args.subjectRefs.length} recipients exceeds ${MAX_DELIVER_PAYLOAD_BYTES} bytes`,
+        message: `deliver to ${rows.length} recipients would write ${rowBytes} bytes, over the ${MAX_DELIVER_WRITE_BYTES}-byte limit`,
       });
     }
 
-    const now = Date.now();
-    const notificationIds: string[] = [];
-    for (const subjectRef of args.subjectRefs) {
-      const notificationId = crypto.randomUUID();
-      await ctx.db.insert("notifications", {
-        notificationId,
-        subjectRef,
-        type: args.type,
-        payload: args.payload,
-        read: false,
-        createdAt: now,
-      });
+    for (const row of rows) {
+      await ctx.db.insert("notifications", { ...row, payload: args.payload });
       await unreadAggregate.insert(ctx, {
-        namespace: subjectRef,
+        namespace: row.subjectRef,
         key: now,
-        id: notificationId,
+        id: row.notificationId,
       });
-      notificationIds.push(notificationId);
     }
-    return { notificationIds };
+    return { notificationIds: rows.map((row) => row.notificationId) };
   },
 });
 

@@ -22,8 +22,8 @@ authenticated recipient as `{ subjectRef }` to `markRead` / `get` so another
 recipient's id is `NOT_FOUND` / `null`. A typed `Notifications<TPayload>` needs
 a `payloadValidator` parser `(value: unknown) => TPayload`. Invalid input throws
 `ConvexError` with `data.code` `EMPTY_FANOUT`, `FANOUT_TOO_LARGE`,
-`INVALID_MAX_FANOUT`, `PAYLOAD_TOO_LARGE` (payload size times recipients over
-16 MiB), `INVALID_TYPE`, `INVALID_SUBJECT_REF`, `INVALID_BATCH`,
+`INVALID_MAX_FANOUT`, `PAYLOAD_TOO_LARGE` (the rows, each with its own payload
+copy, over 16 MiB), `INVALID_TYPE`, `INVALID_SUBJECT_REF`, `INVALID_BATCH`,
 `INVALID_BEFORE` or `NOT_FOUND`. `markAllRead` and `purge` work in batches
 (default 200, 1 to 500) and reschedule themselves. A built-in cron deletes read
 notifications created more than 30 days ago every 24 hours; unread ones are never
