@@ -14,6 +14,9 @@ All notable changes to this project are documented here. The format is based on
   `maxFanOut` capped only the recipient count, so a moderate payload (over about 64 KB at the default
   256 recipients) failed with Convex's uncoded "Wrote too much data" error. README and docs/API.md
   now explain the byte budget next to `maxFanOut`.
+- Privacy check: same result on macOS as on Linux (unsupported pattern forms are
+  refused instead of silently missing); scripts run on macOS bash 3.2; CI fails
+  red on an invalid private-pattern secret line.
 
 ## [0.2.0] - 2026-11-28
 
