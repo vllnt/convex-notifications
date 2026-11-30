@@ -4,19 +4,22 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.1] - 2026-11-30
+
+### Changed
+
+- Internal: the privacy check gives the same result on macOS as on Linux (unsupported pattern
+  forms are refused instead of silently missing); scripts run on macOS bash 3.2; CI fails red on
+  an invalid private-pattern secret line. No effect on the published code.
 
 ### Fixed
 
-- `deliver` now throws `ConvexError` `PAYLOAD_TOO_LARGE` before writing anything when the rows it
-  would write (each with its own copy of the payload) pass Convex's 16 MiB write limit for one
-  transaction. Before,
-  `maxFanOut` capped only the recipient count, so a moderate payload (over about 64 KB at the default
-  256 recipients) failed with Convex's uncoded "Wrote too much data" error. README and docs/API.md
-  now explain the byte budget next to `maxFanOut`.
-- Privacy check: same result on macOS as on Linux (unsupported pattern forms are
-  refused instead of silently missing); scripts run on macOS bash 3.2; CI fails
-  red on an invalid private-pattern secret line.
+- `deliver` now throws `ConvexError` `PAYLOAD_TOO_LARGE` (a new error code) before writing anything
+  when the rows it would write (each with its own copy of the payload) pass Convex's 16 MiB write
+  limit for one transaction. Before, `maxFanOut` capped only the recipient count, so a moderate
+  payload (over about 64 KB at the default 256 recipients) failed with Convex's uncoded "Wrote too
+  much data" error. Only calls that already failed get the new code. README and docs/API.md now
+  explain the byte budget next to `maxFanOut`.
 
 ## [0.2.0] - 2026-11-28
 

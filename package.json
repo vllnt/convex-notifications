@@ -1,6 +1,6 @@
 {
   "name": "@vllnt/convex-notifications",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "TypeScript Convex component for in-app notification inboxes: fan-out delivery, read/unread state, unread counts, paginated lists and retention purge.",
   "license": "MIT",
   "type": "module",
