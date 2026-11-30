@@ -1,8 +1,14 @@
 import { DirectAggregate } from "@convex-dev/aggregate";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, getConvexSize, v } from "convex/values";
 import { api, components } from "./_generated/api.js";
 import { mutation } from "./_generated/server.js";
-import { DEFAULT_RETENTION_MS, MAX_FANOUT, MAX_PURGE_BATCH, MAX_REF_LENGTH } from "../shared.js";
+import {
+  DEFAULT_RETENTION_MS,
+  MAX_DELIVER_PAYLOAD_BYTES,
+  MAX_FANOUT,
+  MAX_PURGE_BATCH,
+  MAX_REF_LENGTH,
+} from "../shared.js";
 import { jsonValue } from "./validators.js";
 
 type UnreadAggregate = { Key: number; Id: string; Namespace: string };
@@ -55,12 +61,14 @@ function requireStoredRef(value: string, code: string, name: string): void {
  *
  * `subjectRefs` must be non-empty and within `maxFanOut`; an empty list throws
  * `ConvexError({ code: "EMPTY_FANOUT" })` and an over-cap list throws
- * `ConvexError({ code: "FANOUT_TOO_LARGE" })` so a runaway fan-out can never
- * silently amplify one mutation past the transaction write budget.
+ * `ConvexError({ code: "FANOUT_TOO_LARGE" })` so a runaway fan-out cannot
+ * write an unbounded number of rows in one mutation.
  *
  * Rejects an empty `type` (`INVALID_TYPE`) or `subjectRef`
  * (`INVALID_SUBJECT_REF`), or one over `MAX_REF_LENGTH` (512) Unicode code
- * points, before writing anything.
+ * points, before writing anything. Every row stores its own copy of `payload`,
+ * so a call whose copies alone pass Convex's 16 MiB write limit
+ * (`MAX_DELIVER_PAYLOAD_BYTES`) throws `PAYLOAD_TOO_LARGE`, also before writing.
  *
  * @returns the minted `notificationId`s, one per recipient, in `subjectRefs`
  *   order.
@@ -96,6 +104,13 @@ export const deliver = mutation({
     requireStoredRef(args.type, "INVALID_TYPE", "type");
     for (const subjectRef of args.subjectRefs) {
       requireStoredRef(subjectRef, "INVALID_SUBJECT_REF", "subjectRef");
+    }
+    const payloadBytes = getConvexSize(args.payload);
+    if (payloadBytes * args.subjectRefs.length > MAX_DELIVER_PAYLOAD_BYTES) {
+      throw new ConvexError({
+        code: "PAYLOAD_TOO_LARGE",
+        message: `deliver of a ${payloadBytes}-byte payload to ${args.subjectRefs.length} recipients exceeds ${MAX_DELIVER_PAYLOAD_BYTES} bytes`,
+      });
     }
 
     const now = Date.now();

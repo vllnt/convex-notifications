@@ -18,14 +18,23 @@ export const DEFAULT_PURGE_BATCH = 200;
 
 /**
  * Default hard cap on how many `subjectRef`s a single `deliver` fan-out may
- * target. Bounds the write amplification of one mutation (Convex caps writes
- * per transaction); a host fanning out wider batches its own calls. Override
- * per-client with `maxFanOut`.
+ * target. Bounds the rows one mutation writes (Convex caps writes per
+ * transaction); the payload bytes those rows copy are checked separately
+ * against `MAX_DELIVER_PAYLOAD_BYTES`. A host fanning out wider batches its own
+ * calls. Override per-client with `maxFanOut`.
  */
 export const DEFAULT_MAX_FANOUT = 256;
 
 /** Absolute write-amplification ceiling enforced even when a client overrides the default. */
 export const MAX_FANOUT = 500;
+
+/**
+ * Most payload bytes one `deliver` may write: Convex's per-transaction write
+ * limit (16 MiB). Each recipient's row stores its own copy of the payload, so a
+ * call whose copies alone pass this is rejected up front with a coded error
+ * instead of failing at the limit after writing.
+ */
+export const MAX_DELIVER_PAYLOAD_BYTES = 16 * 1024 * 1024;
 
 /** Maximum rows mutated by one maintenance transaction. */
 export const MAX_PURGE_BATCH = 500;
