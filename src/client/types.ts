@@ -45,7 +45,8 @@ export interface NotificationsOptions<TPayload> {
   /**
    * Hard cap on a single `deliver` fan-out's recipient count. Defaults to 256;
    * must be an integer from 1 to 500, or the constructor throws a `RangeError`.
-   * Bounds the write amplification of one mutation.
+   * Bounds the rows one `deliver` writes, not their bytes: each row copies the
+   * payload, and rows over 16 MiB in total throw `PAYLOAD_TOO_LARGE`.
    */
   maxFanOut?: number;
 }

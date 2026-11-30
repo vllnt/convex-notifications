@@ -4,6 +4,17 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `deliver` now throws `ConvexError` `PAYLOAD_TOO_LARGE` before writing anything when the rows it
+  would write (each with its own copy of the payload) pass Convex's 16 MiB write limit for one
+  transaction. Before,
+  `maxFanOut` capped only the recipient count, so a moderate payload (over about 64 KB at the default
+  256 recipients) failed with Convex's uncoded "Wrote too much data" error. README and docs/API.md
+  now explain the byte budget next to `maxFanOut`.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

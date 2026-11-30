@@ -1,8 +1,14 @@
 import { DirectAggregate } from "@convex-dev/aggregate";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, getConvexSize, v } from "convex/values";
 import { api, components } from "./_generated/api.js";
 import { mutation } from "./_generated/server.js";
-import { DEFAULT_RETENTION_MS, MAX_FANOUT, MAX_PURGE_BATCH, MAX_REF_LENGTH } from "../shared.js";
+import {
+  DEFAULT_RETENTION_MS,
+  MAX_DELIVER_WRITE_BYTES,
+  MAX_FANOUT,
+  MAX_PURGE_BATCH,
+  MAX_REF_LENGTH,
+} from "../shared.js";
 import { jsonValue } from "./validators.js";
 
 type UnreadAggregate = { Key: number; Id: string; Namespace: string };
@@ -55,12 +61,14 @@ function requireStoredRef(value: string, code: string, name: string): void {
  *
  * `subjectRefs` must be non-empty and within `maxFanOut`; an empty list throws
  * `ConvexError({ code: "EMPTY_FANOUT" })` and an over-cap list throws
- * `ConvexError({ code: "FANOUT_TOO_LARGE" })` so a runaway fan-out can never
- * silently amplify one mutation past the transaction write budget.
+ * `ConvexError({ code: "FANOUT_TOO_LARGE" })` so a runaway fan-out cannot
+ * write an unbounded number of rows in one mutation.
  *
  * Rejects an empty `type` (`INVALID_TYPE`) or `subjectRef`
  * (`INVALID_SUBJECT_REF`), or one over `MAX_REF_LENGTH` (512) Unicode code
- * points, before writing anything.
+ * points, before writing anything. Every row stores its own copy of `payload`,
+ * so a call whose rows alone pass Convex's 16 MiB write limit
+ * (`MAX_DELIVER_WRITE_BYTES`) throws `PAYLOAD_TOO_LARGE`, also before writing.
  *
  * @returns the minted `notificationId`s, one per recipient, in `subjectRefs`
  *   order.
@@ -97,27 +105,38 @@ export const deliver = mutation({
     for (const subjectRef of args.subjectRefs) {
       requireStoredRef(subjectRef, "INVALID_SUBJECT_REF", "subjectRef");
     }
-
     const now = Date.now();
-    const notificationIds: string[] = [];
-    for (const subjectRef of args.subjectRefs) {
-      const notificationId = crypto.randomUUID();
-      await ctx.db.insert("notifications", {
-        notificationId,
-        subjectRef,
-        type: args.type,
-        payload: args.payload,
-        read: false,
-        createdAt: now,
-      });
-      await unreadAggregate.insert(ctx, {
-        namespace: subjectRef,
-        key: now,
-        id: notificationId,
-      });
-      notificationIds.push(notificationId);
+    const rows = args.subjectRefs.map((subjectRef) => ({
+      notificationId: crypto.randomUUID(),
+      subjectRef,
+      type: args.type,
+      read: false,
+      createdAt: now,
+    }));
+    // Bytes the rows themselves write (Convex also counts system fields, indexes
+    // and the unread counter, so this never exceeds what the insert writes). The
+    // payload field is the same in every row, so it is measured once.
+    const payloadField = getConvexSize({ payload: args.payload }) - getConvexSize({});
+    let rowBytes = 0;
+    for (const row of rows) {
+      rowBytes += getConvexSize(row) + payloadField;
     }
-    return { notificationIds };
+    if (rowBytes > MAX_DELIVER_WRITE_BYTES) {
+      throw new ConvexError({
+        code: "PAYLOAD_TOO_LARGE",
+        message: `deliver to ${rows.length} recipients would write ${rowBytes} bytes, over the ${MAX_DELIVER_WRITE_BYTES}-byte limit`,
+      });
+    }
+
+    for (const row of rows) {
+      await ctx.db.insert("notifications", { ...row, payload: args.payload });
+      await unreadAggregate.insert(ctx, {
+        namespace: row.subjectRef,
+        key: now,
+        id: row.notificationId,
+      });
+    }
+    return { notificationIds: rows.map((row) => row.notificationId) };
   },
 });
 

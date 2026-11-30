@@ -57,7 +57,12 @@ characters, and `INVALID_SUBJECT_REF` for an entry that is empty or over 512
 characters, before writing anything. Length is counted in Unicode code points,
 not UTF-16 units: 512 emoji pass (`string.length` 1024), 513 ASCII characters
 throw. Only `deliver` enforces this cap; the other methods accept longer refs,
-so rows stored before 0.2.0 stay readable and can be marked read and purged. Entries are not deduplicated, and repeated
+so rows stored before 0.2.0 stay readable and can be marked read and purged.
+Each row stores its own copy of `payload`, so when the rows (payload, refs, type
+and the other fields, times the number of entries) pass Convex's 16 MiB
+per-transaction write limit, `deliver` throws `PAYLOAD_TOO_LARGE` before writing
+anything; keep well under that, as system fields, indexes and the unread counter
+add more. Entries are not deduplicated, and repeated
 calls create new rows: `deliver` is not idempotent. The component also checks
 the `maxFanOut` it receives (`INVALID_MAX_FANOUT`), which only a direct
 component call can get wrong.
@@ -237,6 +242,7 @@ Component errors are `ConvexError`s with `data: { code, message }`:
 | `EMPTY_FANOUT`        | `deliver`                | The recipient array was empty.                                                |
 | `FANOUT_TOO_LARGE`    | `deliver`                | The recipient array had more entries than the client's `maxFanOut`.           |
 | `INVALID_MAX_FANOUT`  | `deliver`                | The `maxFanOut` sent to the component was not an integer from 1 to 500.      |
+| `PAYLOAD_TOO_LARGE`   | `deliver`                | The rows to write (each with its own copy of the payload) passed 16 MiB (Convex's write limit per transaction). |
 | `INVALID_TYPE`        | `deliver`                | `type` was empty or over 512 characters (Unicode code points).                |
 | `INVALID_SUBJECT_REF` | `deliver`, `markAllRead` | A `subjectRef` was empty. `deliver` also throws it for one over 512 characters (Unicode code points). |
 | `INVALID_BATCH`       | `markAllRead`, `purge`   | `batch` was not an integer from 1 to 500.                                     |
