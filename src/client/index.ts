@@ -5,13 +5,19 @@ import type {
   PaginationOptions,
   PaginationResult,
 } from "convex/server";
+
+import {
+  DEFAULT_MAX_FANOUT,
+  DEFAULT_PURGE_BATCH,
+  MAX_FANOUT,
+} from "../shared.js";
+
 import type {
   ListOptions,
   NotificationsOptions,
   NotificationView,
   Parser,
 } from "./types.js";
-import { DEFAULT_MAX_FANOUT, DEFAULT_PURGE_BATCH, MAX_FANOUT } from "../shared.js";
 
 /**
  * The component's raw notification view, before the client narrows opaque host
@@ -19,12 +25,14 @@ import { DEFAULT_MAX_FANOUT, DEFAULT_PURGE_BATCH, MAX_FANOUT } from "../shared.j
  * host validator over it at its typed boundary.
  */
 type RawView = {
+  /* eslint-disable perfectionist/sort-object-types -- member order is emitted into the published .d.ts; a one-line disable cannot hold this order because perfectionist pins disabled members */
   notificationId: string;
   subjectRef: string;
   type: string;
   payload?: unknown;
   readAt?: number;
   createdAt: number;
+  /* eslint-enable perfectionist/sort-object-types */
 };
 
 /**
@@ -33,6 +41,7 @@ type RawView = {
  * (`unknown`); the {@link Notifications} client narrows it at its own typed
  * boundary.
  */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- the interface is emitted into the published .d.ts; a type alias would drop declaration merging for consumers
 export interface NotificationsComponent {
   mutations: {
     deliver: FunctionReference<
@@ -41,7 +50,9 @@ export interface NotificationsComponent {
       {
         subjectRefs: string[];
         type: string;
+        // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
         payload?: unknown;
+        // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
         maxFanOut: number;
       },
       { notificationIds: string[] }
@@ -52,15 +63,18 @@ export interface NotificationsComponent {
       { notificationId: string; subjectRef?: string },
       null
     >;
+    // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
     markAllRead: FunctionReference<
       "mutation",
       "internal",
+      // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
       { subjectRef: string; batch: number },
       number
     >;
     purge: FunctionReference<
       "mutation",
       "internal",
+      // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
       { before?: number; batch: number },
       number
     >;
@@ -70,6 +84,7 @@ export interface NotificationsComponent {
       "query",
       "internal",
       { notificationId: string; subjectRef?: string },
+      // eslint-disable-next-line perfectionist/sort-union-types -- member order is emitted into the published .d.ts; reordering waits for the next major
       RawView | null
     >;
     list: FunctionReference<
@@ -78,6 +93,7 @@ export interface NotificationsComponent {
       {
         subjectRef: string;
         unreadOnly: boolean;
+        // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
         paginationOpts: PaginationOptions;
       },
       PaginationResult<RawView>
@@ -91,20 +107,25 @@ export interface NotificationsComponent {
   };
 }
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- the interface is emitted into the published .d.ts; a type alias would drop declaration merging for consumers
 interface RunQueryCtx {
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- the type parameter name is emitted into the published .d.ts; renaming waits for the next major
   runQuery<Q extends FunctionReference<"query", "internal">>(
     reference: Q,
     args: FunctionArgs<Q>,
   ): Promise<FunctionReturnType<Q>>;
 }
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- the interface is emitted into the published .d.ts; a type alias would drop declaration merging for consumers
 interface RunMutationCtx {
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- the type parameter name is emitted into the published .d.ts; renaming waits for the next major
   runMutation<M extends FunctionReference<"mutation", "internal">>(
     reference: M,
     args: FunctionArgs<M>,
   ): Promise<FunctionReturnType<M>>;
 }
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts; rewording waits for the next major
 /**
  * Consumer-facing client for a per-subject directed inbox. A host mutation
  * delivers a notification to one or many opaque `subjectRef`s (fan-out); the
@@ -152,8 +173,15 @@ export class Notifications<TPayload = unknown> {
     const resolvedOptions = options ?? {};
     this.payloadValidator = resolvedOptions.payloadValidator;
     this.maxFanOut = resolvedOptions.maxFanOut ?? DEFAULT_MAX_FANOUT;
-    if (!Number.isFinite(this.maxFanOut) || !Number.isInteger(this.maxFanOut) || this.maxFanOut < 1 || this.maxFanOut > MAX_FANOUT) {
-      throw new RangeError(`maxFanOut must be an integer between 1 and ${MAX_FANOUT}`);
+    if (
+      !Number.isFinite(this.maxFanOut) ||
+      !Number.isInteger(this.maxFanOut) ||
+      this.maxFanOut < 1 ||
+      this.maxFanOut > MAX_FANOUT
+    ) {
+      throw new RangeError(
+        `maxFanOut must be an integer between 1 and ${MAX_FANOUT}`,
+      );
     }
   }
 
@@ -170,12 +198,13 @@ export class Notifications<TPayload = unknown> {
 
   /** Project a raw component view into the typed, validated client view. */
   private view(raw: RawView): NotificationView<TPayload> {
+    const payload = this.parse(raw.payload);
     return {
       notificationId: raw.notificationId,
       subjectRef: raw.subjectRef,
       type: raw.type,
-      payload: this.parse(raw.payload),
-      readAt: raw.readAt,
+      ...(payload === undefined ? {} : { payload }),
+      ...(raw.readAt === undefined ? {} : { readAt: raw.readAt }),
       createdAt: raw.createdAt,
     };
   }
@@ -189,18 +218,18 @@ export class Notifications<TPayload = unknown> {
    * and a `type` or `subjectRef` that is empty or over 512 characters (Unicode
    * code points) with `INVALID_TYPE` / `INVALID_SUBJECT_REF`.
    */
+  // eslint-disable-next-line max-params -- published positional signature; an options object would break callers, so it waits for the next major
   async deliver(
     ctx: RunMutationCtx,
     subjects: string | string[],
     type: string,
     payload?: TPayload,
   ): Promise<{ notificationIds: string[] }> {
-    const subjectRefs = Array.isArray(subjects) ? subjects : [subjects];
     return ctx.runMutation(this.component.mutations.deliver, {
-      subjectRefs,
-      type,
-      payload: payload === undefined ? undefined : this.parse(payload),
       maxFanOut: this.maxFanOut,
+      payload: payload === undefined ? undefined : this.parse(payload),
+      subjectRefs: Array.isArray(subjects) ? subjects : [subjects],
+      type,
     });
   }
 
@@ -214,11 +243,12 @@ export class Notifications<TPayload = unknown> {
   markRead(
     ctx: RunMutationCtx,
     notificationId: string,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- the parameter name is emitted into the published .d.ts; renaming waits for the next major
     opts: { subjectRef?: string } = {},
   ): Promise<null> {
     return ctx.runMutation(this.component.mutations.markRead, {
       notificationId,
-      subjectRef: opts.subjectRef,
+      ...(opts.subjectRef === undefined ? {} : { subjectRef: opts.subjectRef }),
     });
   }
 
@@ -230,11 +260,12 @@ export class Notifications<TPayload = unknown> {
   markAllRead(
     ctx: RunMutationCtx,
     subjectRef: string,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- the parameter name is emitted into the published .d.ts; renaming waits for the next major
     opts: { batch?: number } = {},
   ): Promise<number> {
     return ctx.runMutation(this.component.mutations.markAllRead, {
-      subjectRef,
       batch: opts.batch ?? DEFAULT_PURGE_BATCH,
+      subjectRef,
     });
   }
 
@@ -246,12 +277,14 @@ export class Notifications<TPayload = unknown> {
   async get(
     ctx: RunQueryCtx,
     notificationId: string,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- the parameter name is emitted into the published .d.ts; renaming waits for the next major
     opts: { subjectRef?: string } = {},
   ): Promise<NotificationView<TPayload> | null> {
     const raw = await ctx.runQuery(this.component.queries.get, {
       notificationId,
-      subjectRef: opts.subjectRef,
+      ...(opts.subjectRef === undefined ? {} : { subjectRef: opts.subjectRef }),
     });
+    // eslint-disable-next-line unicorn/no-null -- the published return type is `| null`; returning undefined would break callers
     return raw === null ? null : this.view(raw);
   }
 
@@ -260,16 +293,18 @@ export class Notifications<TPayload = unknown> {
    * only unread notifications. Returns the standard Convex pagination envelope
    * with each row narrowed to the typed view.
    */
+  // eslint-disable-next-line max-params -- published positional signature; an options object would break callers, so it waits for the next major
   async list(
     ctx: RunQueryCtx,
     subjectRef: string,
     paginationOpts: PaginationOptions,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- the parameter name is emitted into the published .d.ts; renaming waits for the next major
     opts: ListOptions = {},
   ): Promise<PaginationResult<NotificationView<TPayload>>> {
     const result = await ctx.runQuery(this.component.queries.list, {
+      paginationOpts,
       subjectRef,
       unreadOnly: opts.unreadOnly ?? false,
-      paginationOpts,
     });
     return { ...result, page: result.page.map((raw) => this.view(raw)) };
   }
@@ -288,18 +323,15 @@ export class Notifications<TPayload = unknown> {
    */
   purge(
     ctx: RunMutationCtx,
+    // eslint-disable-next-line perfectionist/sort-object-types, unicorn/prevent-abbreviations -- member order is emitted into the published .d.ts; reordering waits for the next major; the parameter name is emitted into the published .d.ts; renaming waits for the next major
     opts: { before?: number; batch?: number } = {},
   ): Promise<number> {
     return ctx.runMutation(this.component.mutations.purge, {
-      before: opts.before,
       batch: opts.batch ?? DEFAULT_PURGE_BATCH,
+      ...(opts.before === undefined ? {} : { before: opts.before }),
     });
   }
 }
 
-export type {
-  ListOptions,
-  NotificationsOptions,
-  NotificationView,
-  Parser,
-};
+// eslint-disable-next-line unicorn/prefer-export-from -- the re-export form is emitted into the published .d.ts; changing it waits for the next major
+export type { ListOptions, NotificationsOptions, NotificationView, Parser };

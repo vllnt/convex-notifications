@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "allowJs": true,
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false
+  },
+  "include": ["src/**/*", "example/**/*.ts", "scripts/*.mjs", "*.js", "*.mts"],
+  "exclude": ["node_modules", "dist", "coverage"]
+}

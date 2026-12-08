@@ -1,7 +1,6 @@
 import { DirectAggregate } from "@convex-dev/aggregate";
-import { ConvexError, getConvexSize, v } from "convex/values";
-import { api, components } from "./_generated/api.js";
-import { mutation } from "./_generated/server.js";
+import { ConvexError, getConvexSize, v, type Value } from "convex/values";
+
 import {
   DEFAULT_RETENTION_MS,
   MAX_DELIVER_WRITE_BYTES,
@@ -9,13 +8,71 @@ import {
   MAX_PURGE_BATCH,
   MAX_REF_LENGTH,
 } from "../shared.js";
+
+import { api, components } from "./_generated/api.js";
+import { mutation } from "./_generated/server.js";
 import { jsonValue } from "./validators.js";
 
-type UnreadAggregate = { Key: number; Id: string; Namespace: string };
-const unreadAggregate = new DirectAggregate<UnreadAggregate>(components.aggregate as never);
+// eslint-disable-next-line @typescript-eslint/naming-convention -- DirectAggregate requires these key names in its type parameter
+type UnreadAggregate = { Id: string; Key: number; Namespace: string };
+const unreadAggregate = new DirectAggregate<UnreadAggregate>(
+  components.aggregate,
+);
+
+/** Rejects a bad `maxFanOut`, an empty recipient list, or one over `maxFanOut`. */
+function assertFanOut(recipients: number, maxFanOut: number): void {
+  if (
+    !Number.isFinite(maxFanOut) ||
+    !Number.isInteger(maxFanOut) ||
+    maxFanOut < 1 ||
+    maxFanOut > MAX_FANOUT
+  ) {
+    throw new ConvexError({
+      code: "INVALID_MAX_FANOUT",
+      message: `maxFanOut must be an integer between 1 and ${MAX_FANOUT}`,
+    });
+  }
+  if (recipients === 0) {
+    throw new ConvexError({
+      code: "EMPTY_FANOUT",
+      message: "deliver requires at least one subjectRef",
+    });
+  }
+  if (recipients > maxFanOut) {
+    throw new ConvexError({
+      code: "FANOUT_TOO_LARGE",
+      message: `deliver fan-out of ${recipients} exceeds maxFanOut ${maxFanOut}`,
+    });
+  }
+}
+
+/**
+ * Rejects rows whose own bytes pass Convex's write limit for one transaction.
+ * Convex also counts system fields, indexes and the unread counter, so this
+ * never exceeds what the insert writes. The payload field is the same in every
+ * row, so the check measures it once, from `payloadOnly` (`{ payload }`).
+ */
+function assertWriteSize(rows: readonly Value[], payloadOnly: Value): void {
+  const payloadField = getConvexSize(payloadOnly) - getConvexSize({});
+  let rowBytes = 0;
+  for (const row of rows) {
+    rowBytes += getConvexSize(row) + payloadField;
+  }
+  if (rowBytes > MAX_DELIVER_WRITE_BYTES) {
+    throw new ConvexError({
+      code: "PAYLOAD_TOO_LARGE",
+      message: `deliver to ${rows.length} recipients would write ${rowBytes} bytes, over the ${MAX_DELIVER_WRITE_BYTES}-byte limit`,
+    });
+  }
+}
 
 function validateBatch(batch: number): void {
-  if (!Number.isFinite(batch) || !Number.isInteger(batch) || batch < 1 || batch > MAX_PURGE_BATCH) {
+  if (
+    !Number.isFinite(batch) ||
+    !Number.isInteger(batch) ||
+    batch < 1 ||
+    batch > MAX_PURGE_BATCH
+  ) {
     throw new ConvexError({
       code: "INVALID_BATCH",
       message: `batch must be an integer between 1 and ${MAX_PURGE_BATCH}`,
@@ -25,7 +82,10 @@ function validateBatch(batch: number): void {
 
 function requireText(value: string, code: string, name: string): void {
   if (value === "") {
-    throw new ConvexError({ code, message: `${name} must be a non-empty string` });
+    throw new ConvexError({
+      code,
+      message: `${name} must be a non-empty string`,
+    });
   }
 }
 
@@ -37,6 +97,7 @@ function requireText(value: string, code: string, name: string): void {
 function exceedsRefLength(value: string): boolean {
   if (value.length <= MAX_REF_LENGTH) return false;
   if (value.length > 2 * MAX_REF_LENGTH) return true;
+  // eslint-disable-next-line @typescript-eslint/no-misused-spread -- counts Unicode code points on purpose; the documented limit is in code points
   return [...value].length > MAX_REF_LENGTH;
 }
 
@@ -77,67 +138,37 @@ export const deliver = mutation({
   args: {
     subjectRefs: v.array(v.string()),
     type: v.string(),
+    // eslint-disable-next-line perfectionist/sort-objects -- member order is emitted into the published .d.ts; reordering waits for the next major
     payload: v.optional(jsonValue),
+    // eslint-disable-next-line perfectionist/sort-objects -- member order is emitted into the published .d.ts; reordering waits for the next major
     maxFanOut: v.number(),
   },
-  returns: v.object({ notificationIds: v.array(v.string()) }),
   handler: async (ctx, args) => {
-    if (!Number.isFinite(args.maxFanOut) || !Number.isInteger(args.maxFanOut) || args.maxFanOut < 1 || args.maxFanOut > MAX_FANOUT) {
-      throw new ConvexError({
-        code: "INVALID_MAX_FANOUT",
-        message: `maxFanOut must be an integer between 1 and ${MAX_FANOUT}`,
-      });
-    }
-    if (args.subjectRefs.length === 0) {
-      throw new ConvexError({
-        code: "EMPTY_FANOUT",
-        message: "deliver requires at least one subjectRef",
-      });
-    }
-    if (args.subjectRefs.length > args.maxFanOut) {
-      throw new ConvexError({
-        code: "FANOUT_TOO_LARGE",
-        message: `deliver fan-out of ${args.subjectRefs.length} exceeds maxFanOut ${args.maxFanOut}`,
-      });
-    }
-
+    assertFanOut(args.subjectRefs.length, args.maxFanOut);
     requireStoredRef(args.type, "INVALID_TYPE", "type");
     for (const subjectRef of args.subjectRefs) {
       requireStoredRef(subjectRef, "INVALID_SUBJECT_REF", "subjectRef");
     }
     const now = Date.now();
     const rows = args.subjectRefs.map((subjectRef) => ({
+      createdAt: now,
       notificationId: crypto.randomUUID(),
+      read: false,
       subjectRef,
       type: args.type,
-      read: false,
-      createdAt: now,
     }));
-    // Bytes the rows themselves write (Convex also counts system fields, indexes
-    // and the unread counter, so this never exceeds what the insert writes). The
-    // payload field is the same in every row, so it is measured once.
-    const payloadField = getConvexSize({ payload: args.payload }) - getConvexSize({});
-    let rowBytes = 0;
-    for (const row of rows) {
-      rowBytes += getConvexSize(row) + payloadField;
-    }
-    if (rowBytes > MAX_DELIVER_WRITE_BYTES) {
-      throw new ConvexError({
-        code: "PAYLOAD_TOO_LARGE",
-        message: `deliver to ${rows.length} recipients would write ${rowBytes} bytes, over the ${MAX_DELIVER_WRITE_BYTES}-byte limit`,
-      });
-    }
-
+    assertWriteSize(rows, { payload: args.payload });
     for (const row of rows) {
       await ctx.db.insert("notifications", { ...row, payload: args.payload });
       await unreadAggregate.insert(ctx, {
-        namespace: row.subjectRef,
-        key: now,
         id: row.notificationId,
+        key: now,
+        namespace: row.subjectRef,
       });
     }
     return { notificationIds: rows.map((row) => row.notificationId) };
   },
+  returns: v.object({ notificationIds: v.array(v.string()) }),
 });
 
 /**
@@ -154,13 +185,17 @@ export const deliver = mutation({
  */
 export const markRead = mutation({
   args: { notificationId: v.string(), subjectRef: v.optional(v.string()) },
-  returns: v.null(),
   handler: async (ctx, args) => {
     const row = await ctx.db
       .query("notifications")
-      .withIndex("by_notification_id", (q) => q.eq("notificationId", args.notificationId))
+      .withIndex("by_notification_id", (q) =>
+        q.eq("notificationId", args.notificationId),
+      )
       .unique();
-    if (row === null || (args.subjectRef !== undefined && row.subjectRef !== args.subjectRef)) {
+    if (
+      row === null ||
+      (args.subjectRef !== undefined && row.subjectRef !== args.subjectRef)
+    ) {
       throw new ConvexError({
         code: "NOT_FOUND",
         message: `notification "${args.notificationId}" not found`,
@@ -170,13 +205,17 @@ export const markRead = mutation({
       return null;
     }
     await unreadAggregate.delete(ctx, {
-      namespace: row.subjectRef,
-      key: row.createdAt,
       id: row.notificationId,
+      key: row.createdAt,
+      namespace: row.subjectRef,
     });
-    await ctx.db.patch("notifications", row._id, { read: true, readAt: Date.now() });
+    await ctx.db.patch("notifications", row._id, {
+      read: true,
+      readAt: Date.now(),
+    });
     return null;
   },
+  returns: v.null(),
 });
 
 /**
@@ -190,8 +229,8 @@ export const markRead = mutation({
  * @returns the count marked in this pass.
  */
 export const markAllRead = mutation({
+  // eslint-disable-next-line perfectionist/sort-objects -- member order is emitted into the published .d.ts; reordering waits for the next major
   args: { subjectRef: v.string(), batch: v.number() },
-  returns: v.number(),
   handler: async (ctx, args) => {
     validateBatch(args.batch);
     requireText(args.subjectRef, "INVALID_SUBJECT_REF", "subjectRef");
@@ -205,21 +244,22 @@ export const markAllRead = mutation({
 
     for (const row of unread) {
       await unreadAggregate.delete(ctx, {
-        namespace: row.subjectRef,
-        key: row.createdAt,
         id: row.notificationId,
+        key: row.createdAt,
+        namespace: row.subjectRef,
       });
       await ctx.db.patch("notifications", row._id, { read: true, readAt: now });
     }
 
     if (unread.length === args.batch) {
       await ctx.scheduler.runAfter(0, api.mutations.markAllRead, {
-        subjectRef: args.subjectRef,
         batch: args.batch,
+        subjectRef: args.subjectRef,
       });
     }
     return unread.length;
   },
+  returns: v.number(),
 });
 
 /**
@@ -233,12 +273,15 @@ export const markAllRead = mutation({
  * automatically.
  */
 export const purge = mutation({
+  // eslint-disable-next-line perfectionist/sort-objects -- member order is emitted into the published .d.ts; reordering waits for the next major
   args: { before: v.optional(v.number()), batch: v.number() },
-  returns: v.number(),
   handler: async (ctx, args) => {
     validateBatch(args.batch);
     if (args.before !== undefined && !Number.isFinite(args.before)) {
-      throw new ConvexError({ code: "INVALID_BEFORE", message: "before must be finite" });
+      throw new ConvexError({
+        code: "INVALID_BEFORE",
+        message: "before must be finite",
+      });
     }
     const before = args.before ?? Date.now() - DEFAULT_RETENTION_MS;
 
@@ -256,10 +299,11 @@ export const purge = mutation({
 
     if (removed === args.batch) {
       await ctx.scheduler.runAfter(0, api.mutations.purge, {
-        before,
         batch: args.batch,
+        before,
       });
     }
     return removed;
   },
+  returns: v.number(),
 });

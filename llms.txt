@@ -56,7 +56,7 @@ writing code. The links below to `./` paths are files inside the installed packa
 
 ## Examples
 
-- [Example component wrapper](https://github.com/vllnt/convex-notifications/blob/main/example/convex/example.ts): Host-app wrapper functions (repository only)
+- [Example component wrapper](https://github.com/vllnt/convex-notifications/tree/main/example/convex): Host-app wrapper functions in `mutations.ts` and `queries.ts` (repository only)
 - [Example tests](https://github.com/vllnt/convex-notifications/blob/main/example/convex/example.test.ts): Simulated usage coverage with `convex-test` (repository only)
 
 ## Optional

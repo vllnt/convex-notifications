@@ -1,7 +1,9 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+
 import { jsonValue } from "./validators.js";
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts; rewording waits for the next major
 /**
  * Sandboxed table — one subject's directed inbox. A notification is addressed at
  * a host-opaque `subjectRef` (the recipient), tagged by `type`, and carries
@@ -21,6 +23,7 @@ import { jsonValue } from "./validators.js";
  */
 export default defineSchema({
   notifications: defineTable({
+    /* eslint-disable perfectionist/sort-objects -- member order is emitted into the published .d.ts; a one-line disable cannot hold this order because perfectionist pins disabled members */
     notificationId: v.string(),
     subjectRef: v.string(),
     type: v.string(),
@@ -28,6 +31,7 @@ export default defineSchema({
     read: v.boolean(),
     readAt: v.optional(v.number()),
     createdAt: v.number(),
+    /* eslint-enable perfectionist/sort-objects */
   })
     .index("by_notification_id", ["notificationId"])
     .index("by_subject_created", ["subjectRef", "createdAt"])

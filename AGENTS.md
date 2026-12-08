@@ -134,6 +134,13 @@ mounts a second instance (`app.use(component, { name })`) for a static partition
 - 100% test coverage is BLOCKING (`vitest.config.mts` thresholds: statements, branches, functions, lines).
 - Runtime deps: only official `@convex-dev/*` + `@vllnt/*`.
 
+## Foundation
+
+This package follows @vllnt/typescript and @vllnt/eslint-config strictly. Never turn off a tsconfig flag, add a
+local rule override or ignore, or use an inline eslint config to get green. A disable comment is for one line, names
+the rule and gives a reason (`// eslint-disable-next-line <rule> -- <why>`). If a rule is wrong, fix it in
+@vllnt/eslint-config. `pnpm lint` and `pnpm typecheck` pass with zero warnings.
+
 ## Docs sync
 
 | Changed | Update in the same commit |

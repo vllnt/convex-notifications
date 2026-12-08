@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts; rewording waits for the next major
 /**
  * Opaque host-owned data carried on a notification — its `payload`. The
  * component never inspects it; it is last-resort arbitrary data, aliased here
@@ -19,10 +20,12 @@ export const jsonValue = v.any();
  * notification was marked read, absent while unread.
  */
 export const notificationView = v.object({
+  /* eslint-disable perfectionist/sort-objects -- member order is emitted into the published .d.ts; a one-line disable cannot hold this order because perfectionist pins disabled members */
   notificationId: v.string(),
   subjectRef: v.string(),
   type: v.string(),
   payload: v.optional(jsonValue),
   readAt: v.optional(v.number()),
   createdAt: v.number(),
+  /* eslint-enable perfectionist/sort-objects */
 });

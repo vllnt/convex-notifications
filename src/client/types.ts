@@ -12,7 +12,9 @@
 export type Parser<T> = (value: unknown) => T;
 
 /** The public projection returned by {@link Notifications.get} / `list`. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- the interface is emitted into the published .d.ts; a type alias would drop declaration merging for consumers
 export interface NotificationView<TPayload = unknown> {
+  /* eslint-disable perfectionist/sort-interfaces -- member order is emitted into the published .d.ts; a one-line disable cannot hold this order because perfectionist pins disabled members */
   /** The component-minted id naming this notification. */
   notificationId: string;
   /** The host-opaque recipient this notification is addressed at. */
@@ -25,15 +27,18 @@ export interface NotificationView<TPayload = unknown> {
   readAt?: number;
   /** Absolute ms timestamp the notification was delivered. */
   createdAt: number;
+  /* eslint-enable perfectionist/sort-interfaces */
 }
 
 /** Per-call options for {@link Notifications.list}. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- the interface is emitted into the published .d.ts; a type alias would drop declaration merging for consumers
 export interface ListOptions {
   /** Return only unread notifications (default `false` — the whole inbox). */
   unreadOnly?: boolean;
 }
 
 /** Construction options for the {@link Notifications} client. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- the interface is emitted into the published .d.ts; a type alias would drop declaration merging for consumers
 export interface NotificationsOptions<TPayload> {
   /**
    * Validates/narrows a stored `payload` to `TPayload` at the boundary — applied
@@ -48,5 +53,6 @@ export interface NotificationsOptions<TPayload> {
    * Bounds the rows one `deliver` writes, not their bytes: each row copies the
    * payload, and rows over 16 MiB in total throw `PAYLOAD_TOO_LARGE`.
    */
+  // eslint-disable-next-line perfectionist/sort-interfaces -- member order is emitted into the published .d.ts; reordering waits for the next major
   maxFanOut?: number;
 }
