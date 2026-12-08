@@ -5,19 +5,45 @@
 // type-checked and run (a host convex-test through `register(t)`).
 // Run after `pnpm build`.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import console from "node:console";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import process from "node:process";
 
-import { checkDocumentation, convexHost, writeHost } from "./check-documentation.mjs";
+import {
+  checkDocumentation,
+  convexHost,
+  writeHost,
+} from "./check-documentation.mjs";
 
 const root = process.cwd();
-const { name, packageManager } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+/** @type {{ name: string, packageManager: string }} */
+const { name, packageManager } = JSON.parse(
+  readFileSync(join(root, "package.json"), "utf8"),
+);
 const temporary = mkdtempSync(join(tmpdir(), "notifications-consumer-"));
 
-const run = (command, args, cwd = temporary) => {
-  execFileSync(command, args, { cwd, stdio: "inherit" });
+/**
+ * @param {string} command
+ * @param {string[]} arguments_
+ * @param {string} [cwd]
+ */
+const run = (command, arguments_, cwd = temporary) => {
+  execFileSync(command, arguments_, { cwd, stdio: "inherit" });
 };
+/**
+ * @param {string} path
+ * @param {string} content
+ */
 const write = (path, content) => {
   const file = join(temporary, path);
   mkdirSync(dirname(file), { recursive: true });
@@ -25,10 +51,17 @@ const write = (path, content) => {
 };
 // Type-check with both supported compiler majors, using the consumer's own
 // binaries so a TypeScript on PATH (for example this repo's) is never picked up.
-const tsc = (...args) => {
-  for (const binary of ["tsc", "tsc6"]) {
-    run(join(temporary, "node_modules", ".bin", binary), ["--noEmit", "--strict", "--target", "ES2022", ...args]);
-  }
+/** @param {...string} arguments_ */
+const tsc = (...arguments_) => {
+  ["tsc", "tsc6"].forEach((binary) => {
+    run(join(temporary, "node_modules", ".bin", binary), [
+      "--noEmit",
+      "--strict",
+      "--target",
+      "ES2022",
+      ...arguments_,
+    ]);
+  });
 };
 
 // Every entry point a consumer imports, so a broken export map fails the type
@@ -62,11 +95,19 @@ try {
   writeFileSync(
     join(temporary, "package.json"),
     // Pin the repo's pnpm (`packageManager`), so Corepack never runs a newer pnpm here.
-    JSON.stringify({ private: true, type: "module", packageManager, pnpm: { ignoredBuiltDependencies: ["esbuild"] } }),
+    JSON.stringify({
+      packageManager,
+      pnpm: { ignoredBuiltDependencies: ["esbuild"] },
+      private: true,
+      type: "module",
+    }),
   );
   // pnpm 11 reads the build-script policy from the workspace file, pnpm 10 from package.json.
   // The repo's 7-day release-age gate; pnpm 10 reads it only from the workspace file.
-  writeFileSync(join(temporary, "pnpm-workspace.yaml"), "allowBuilds:\n  esbuild: false\nminimumReleaseAge: 10080\n");
+  writeFileSync(
+    join(temporary, "pnpm-workspace.yaml"),
+    "allowBuilds:\n  esbuild: false\nminimumReleaseAge: 10080\n",
+  );
   run("pnpm", [
     "add",
     join(temporary, tarball),
@@ -81,10 +122,15 @@ try {
   ]);
 
   const installed = join(temporary, "node_modules", name);
-  const missing = ["README.md", "CHANGELOG.md", "LICENSE", "llms.txt", "docs/API.md"].filter(
-    (file) => !existsSync(join(installed, file)),
-  );
-  if (missing.length > 0) throw new Error(`installed package is missing ${missing.join(", ")}`);
+  const missing = [
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "llms.txt",
+    "docs/API.md",
+  ].filter((file) => !existsSync(join(installed, file)));
+  if (missing.length > 0)
+    throw new Error(`installed package is missing ${missing.join(", ")}`);
 
   // Entry points with runtime code. `./_generated/component*` are type-only and
   // `./test` is TypeScript source for Vitest; both are covered below.
@@ -94,9 +140,9 @@ try {
     "-e",
     `import { Notifications } from "${name}"; if (typeof Notifications !== "function") throw new Error("missing Notifications");`,
   ]);
-  // `./convex.config*` cannot load in plain Node: @convex-dev/batch-worker (pinned
-  // by @convex-dev/aggregate) has an extension-less relative import Node rejects,
-  // and `component.use(aggregate)` needs Convex's bundler. Bundle them with
+  // `./convex.config*` cannot load in plain Node: `@convex-dev/batch-worker` (a
+  // dependency of the mounted counter component) has an extension-less relative
+  // import Node rejects, and `component.use(...)` needs Convex's bundler. Bundle them with
   // esbuild, as Convex does on deploy; a missing file or default export fails it.
   write(
     "config-entry.mjs",
@@ -106,12 +152,39 @@ import configJs from "${name}/convex.config.js";
 export { config, configJs };
 `,
   );
-  run("pnpm", ["exec", "esbuild", "config-entry.mjs", "--bundle", "--platform=node", "--format=esm", "--log-level=warning", "--outfile=config-bundle.mjs"]);
+  run("pnpm", [
+    "exec",
+    "esbuild",
+    "config-entry.mjs",
+    "--bundle",
+    "--platform=node",
+    "--format=esm",
+    "--log-level=warning",
+    "--outfile=config-bundle.mjs",
+  ]);
 
-  for (const [path, content] of Object.entries(host)) write(path, content);
+  Object.entries(host).forEach(([path, content]) => {
+    write(path, content);
+  });
   const files = Object.keys(host);
-  tsc("--module", "ESNext", "--moduleResolution", "Bundler", "--types", "vite/client", ...files);
-  tsc("--module", "NodeNext", "--moduleResolution", "NodeNext", "--types", "vite/client", ...files);
+  tsc(
+    "--module",
+    "ESNext",
+    "--moduleResolution",
+    "Bundler",
+    "--types",
+    "vite/client",
+    ...files,
+  );
+  tsc(
+    "--module",
+    "NodeNext",
+    "--moduleResolution",
+    "NodeNext",
+    "--types",
+    "vite/client",
+    ...files,
+  );
 
   // The docs contract on what consumers receive, then the README examples in a
   // stub Convex host: type-checked with both compilers and module resolutions,
@@ -124,13 +197,40 @@ export { config, configJs };
   // DOCS_LINKS=offline (the publish gate) skips fetching external links, so a
   // linked site's outage cannot block a release; CI still fetches them.
   const network = process.env.DOCS_LINKS !== "offline";
-  if (!network) console.log("SKIP  external links not fetched (DOCS_LINKS=offline); CI checks them");
+  if (!network)
+    console.info(
+      "SKIP  external links not fetched (DOCS_LINKS=offline); CI checks them",
+    );
   const examples = await checkDocumentation(installed, temporary, { network });
-  const hostFiles = writeHost(temporary, convexHost(installed, examples), examples);
-  tsc("--module", "ESNext", "--moduleResolution", "Bundler", "--types", "vite/client", "--skipLibCheck", ...hostFiles);
-  tsc("--module", "NodeNext", "--moduleResolution", "NodeNext", "--types", "vite/client", "--skipLibCheck", ...hostFiles);
+  const hostFiles = writeHost(
+    temporary,
+    convexHost(installed, examples),
+    examples,
+  );
+  tsc(
+    "--module",
+    "ESNext",
+    "--moduleResolution",
+    "Bundler",
+    "--types",
+    "vite/client",
+    "--skipLibCheck",
+    ...hostFiles,
+  );
+  tsc(
+    "--module",
+    "NodeNext",
+    "--moduleResolution",
+    "NodeNext",
+    "--types",
+    "vite/client",
+    "--skipLibCheck",
+    ...hostFiles,
+  );
   run("pnpm", ["exec", "vitest", "run"]);
-  console.log(`OK    ${name}: tarball installs, type-checks and runs on convex@1.45.0`);
+  console.info(
+    `OK    ${name}: tarball installs, type-checks and runs on convex@1.45.0`,
+  );
 } finally {
   rmSync(temporary, { force: true, recursive: true });
 }

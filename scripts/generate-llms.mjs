@@ -1,3 +1,4 @@
+import console from "node:console";
 import { existsSync, readFileSync } from "node:fs";
 
 // Keep the legacy command as a read-only check of the maintained discovery index.
@@ -8,15 +9,17 @@ if (!index.startsWith("# @vllnt/convex-notifications\n")) {
   throw new Error("llms.txt must start with the package heading");
 }
 if (!index.includes("(https://oss.vllnt.com/llms.txt)")) {
-  throw new Error("llms.txt must link the ecosystem index https://oss.vllnt.com/llms.txt");
+  throw new Error(
+    "llms.txt must link the ecosystem index https://oss.vllnt.com/llms.txt",
+  );
 }
-for (const [, target] of index.matchAll(/\]\(([^)]+)\)/g)) {
-  if (/^(?:https?:|#)/.test(target)) continue;
+[...index.matchAll(/\]\(([^)]+)\)/g)].forEach(([, target = ""]) => {
+  if (/^(?:https?:|#)/.test(target)) return;
   if (!target.startsWith("./")) {
     throw new Error(`llms.txt local links must start with "./": ${target}`);
   }
-  if (!existsSync(target.split("#")[0])) {
+  if (!existsSync(target.split("#")[0] ?? "")) {
     throw new Error(`Missing llms.txt link target: ${target}`);
   }
-}
-console.log("Validated maintained llms.txt (no files generated)");
+});
+console.info("Validated maintained llms.txt (no files generated)");

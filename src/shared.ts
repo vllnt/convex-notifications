@@ -2,6 +2,7 @@
 
 export const COMPONENT_NAME = "notifications";
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts; rewording waits for the next major
 /**
  * Default retention (ms) for read notifications before the purge cron sweeps
  * them: 30 days. Bounds unbounded growth of a subject's inbox while leaving a
@@ -16,6 +17,7 @@ export const DEFAULT_RETENTION_MS = 2_592_000_000;
 /** Default page size for a `purge` pass before the sweep self-reschedules. */
 export const DEFAULT_PURGE_BATCH = 200;
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts; rewording waits for the next major
 /**
  * Default hard cap on how many `subjectRef`s a single `deliver` fan-out may
  * target. Bounds the rows one mutation writes (Convex caps writes per
@@ -36,9 +38,11 @@ export const MAX_FANOUT = 500;
  */
 export const MAX_DELIVER_WRITE_BYTES = 16 * 1024 * 1024;
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts; rewording waits for the next major
 /** Maximum rows mutated by one maintenance transaction. */
 export const MAX_PURGE_BATCH = 500;
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts; rewording waits for the next major
 /**
  * Maximum length of a `subjectRef` or `type` that `deliver` stores, in Unicode
  * code points (an emoji counts as one). Bounds the key size each delivered row

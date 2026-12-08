@@ -3,6 +3,7 @@
 // tarball: what consumers receive. Each failure message names what to fix.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import console from "node:console";
 import {
   existsSync,
   mkdirSync,
@@ -220,10 +221,16 @@ function checkTop(readme, packageName) {
   const name = packageName.replaceAll(/[$()*+./?[\\\]^{|}]/gu, String.raw`\$&`);
   const pattern = new RegExp(String.raw`\b(?:add|install)\s+${name}\b`, "u");
   const install = lines.findIndex((line) => pattern.test(line));
-  assert.ok(install !== -1 && install < FIRST_LINES, "README: put the install command in the first 40 lines");
+  assert.ok(
+    install !== -1 && install < FIRST_LINES,
+    "README: put the install command in the first 40 lines",
+  );
   const quick = section(sections(readme), "Quick start").line;
   const example = codeBlocks(readme).find((block) => block.line > quick);
-  assert.ok(example && example.line <= FIRST_LINES, "README: start the Quick start example in the first 40 lines");
+  assert.ok(
+    example && example.line <= FIRST_LINES,
+    "README: start the Quick start example in the first 40 lines",
+  );
   lines.forEach((line, index) => {
     if (/img\.shields\.io|badge\.svg/u.test(line))
       assert.ok(index + 1 > quick, "README: move badges below the Quick start");
@@ -246,7 +253,10 @@ function checkCode(texts) {
       assert.doesNotMatch(block.code, gap, `${where} has a ... gap`);
       if (file === "README.md" || block.lang !== "ts") return;
       const signature = block.code.startsWith("// Signature:\n");
-      assert.ok(signature, `${where}: start with // Signature: or move the example to the README`);
+      assert.ok(
+        signature,
+        `${where}: start with // Signature: or move the example to the README`,
+      );
     });
   });
   return codeBlocks(String(texts["README.md"]))
@@ -380,9 +390,17 @@ function checkErrorCodes(installed, errors, reference) {
   const sources = filesUnder(join(installed, "src"))
     .filter((file) => file.endsWith(".ts") && !file.includes("_generated"))
     .map((file) => readFileSync(file, "utf8"));
+  const codes = errorCodes(sources);
+  assert.ok(codes.size > 0, "found no error codes; update the pattern");
+  assertDocumented(codes, errors, reference);
+  assertDocumented(errorClasses(sources), errors, reference);
+}
+
+/** Thrown error codes in the given sources. @param {string[]} sources */
+function errorCodes(sources) {
   const coded = /\b(?:fail\(|code:)\s*"([A-Z][\dA-Z_]+)"/gu;
   const snake = /"([A-Z][\dA-Z]*(?:_[\dA-Z]+)+)"/gu;
-  const codes = new Set(
+  return new Set(
     sources.flatMap((text) => [
       ...[...text.matchAll(coded)].map((match) => String(match[1])),
       ...(text.includes("new ConvexError")
@@ -390,27 +408,32 @@ function checkErrorCodes(installed, errors, reference) {
         : []),
     ]),
   );
-  assert.ok(codes.size > 0, "found no error codes; update the pattern");
-  codes.forEach((code) => {
-    assert.ok(
-      errors.includes(`\`${code}\``),
-      `Errors and fixes lacks ${code}; add a row for it`,
-    );
-    assert.ok(reference.includes(code), `docs/API.md lacks ${code}`);
-  });
-  const code = (text) =>
-    text
-      .split("\n")
-      .filter((line) => !/^\s*(?:\*|\/\/|\/\*)/u.test(line))
-      .join("\n");
-  const classes = new Set(
+}
+
+/** Source text without its comment lines. @param {string} text */
+const withoutComments = (text) =>
+  text
+    .split("\n")
+    .filter((line) => !/^\s*(?:\*|\/\/|\/\*)/u.test(line))
+    .join("\n");
+
+/** Error classes thrown in the given sources, other than `ConvexError`. @param {string[]} sources */
+function errorClasses(sources) {
+  return new Set(
     sources.flatMap((text) =>
-      [...code(text).matchAll(/\bthrow new (\w*Error)\(/gu)]
+      [...withoutComments(text).matchAll(/\bthrow new (\w*Error)\(/gu)]
         .map((match) => String(match[1]))
         .filter((name) => name !== "ConvexError"),
     ),
   );
-  classes.forEach((name) => {
+}
+
+/**
+ * Each name has a row in the errors table and an entry in the reference.
+ * @param {Set<string>} names @param {string} errors @param {string} reference
+ */
+function assertDocumented(names, errors, reference) {
+  names.forEach((name) => {
     assert.ok(
       errors.includes(`\`${name}\``),
       `Errors and fixes lacks ${name}; add a row for it`,
@@ -420,38 +443,49 @@ function checkErrorCodes(installed, errors, reference) {
 }
 
 /** Hosts that answer every scripted request with 403; checked with `npm view`. */
-const NPM_SITE = /^https:\/\/(?:www\.)?npmjs\.com\/package\/((?:@[\w.-]+\/)?[\w.-]+)/u;
+const NPM_SITE =
+  /^https:\/\/(?:www\.)?npmjs\.com\/package\/((?:@[\w.-]+\/)?[\w.-]+)/u;
 const ATTEMPTS = 5;
 
 /**
  * HTTP status after redirects. Retries only network errors, 429 and 5xx, with
  * exponential backoff (2, 4, 8, 16 s) or the server's `Retry-After` (up to 30 s);
  * a link that still fails after the last attempt fails the check.
- * @param {string} url
+ * @param {string} url @param {number} [attempt]
+ * @returns {Promise<{ ok: boolean, status: string }>}
  */
-async function statusOf(url) {
-  /** @type {string} */
-  let last = "";
-  for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
-    let wait = 2000 * 2 ** (attempt - 1);
-    try {
-      const response = await fetch(url, {
-        headers: { "user-agent": "vllnt-docs-link-check" },
-        redirect: "follow",
-        signal: AbortSignal.timeout(20_000),
-      });
-      await response.body?.cancel();
-      if (response.ok) return { ok: true, status: String(response.status) };
-      last = `HTTP ${String(response.status)}`;
-      if (response.status !== 429 && response.status < 500) break;
-      const after = Number(response.headers.get("retry-after"));
-      if (Number.isFinite(after) && after > 0) wait = Math.min(after, 30) * 1000;
-    } catch (error) {
-      last = `network error: ${error instanceof Error ? error.message : String(error)}`;
-    }
-    if (attempt < ATTEMPTS) await sleep(wait);
+async function statusOf(url, attempt = 1) {
+  const { done, ok, status, wait } = await attemptOnce(url, attempt);
+  if (done || attempt >= ATTEMPTS) return { ok, status };
+  await sleep(wait);
+  return statusOf(url, attempt + 1);
+}
+
+/**
+ * One request: a final answer, or the wait before the next attempt.
+ * @param {string} url @param {number} attempt
+ * @returns {Promise<{ done: boolean, ok: boolean, status: string, wait: number }>}
+ */
+async function attemptOnce(url, attempt) {
+  const wait = 2000 * 2 ** (attempt - 1);
+  try {
+    const response = await globalThis.fetch(url, {
+      headers: { "user-agent": "vllnt-docs-link-check" },
+      redirect: "follow",
+      signal: AbortSignal.timeout(20_000),
+    });
+    await response.body?.cancel();
+    const status = String(response.status);
+    if (response.ok) return { done: true, ok: true, status, wait };
+    const done = response.status !== 429 && response.status < 500;
+    const after = Number(response.headers.get("retry-after"));
+    const retryWait =
+      Number.isFinite(after) && after > 0 ? Math.min(after, 30) * 1000 : wait;
+    return { done, ok: false, status: `HTTP ${status}`, wait: retryWait };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    return { done: false, ok: false, status: `network error: ${reason}`, wait };
   }
-  return { ok: false, status: last };
 }
 
 /** External `http(s)` URLs outside code blocks, without fragments. @param {Record<string, string>} texts */
@@ -473,7 +507,7 @@ export function externalUrls(texts) {
 /**
  * Exact URLs from the shared Links block on hosts that answer 403 to CI
  * runners (a bot check on datacenter IPs; x.com answers 200 from other
- * networks). Printed as unchecked, never silently skipped.
+ * networks). Printed as unchecked, never skipped without a note.
  */
 const BOT_CHECKED = new Set(["https://x.com/bntvllnt"]);
 
@@ -484,30 +518,59 @@ const BOT_CHECKED = new Set(["https://x.com/bntvllnt"]);
  * @param {Record<string, string>} texts
  */
 export async function checkExternalLinks(texts) {
-  const failures = [];
-  for (const [url, where] of externalUrls(texts)) {
-    if (BOT_CHECKED.has(url)) {
-      console.log(`UNCHECKED ${url} (${where}): bot check blocks CI; verify by hand`);
-      continue;
-    }
-    const npm = NPM_SITE.exec(url);
-    if (npm) {
-      const name = String(npm[1]);
-      try {
-        const out = execFileSync("npm", ["view", name, "name"], {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-        }).trim();
-        if (out !== name) failures.push(`${where}: ${name} is not on npm`);
-      } catch {
-        failures.push(`${where}: npm view ${name} failed`);
-      }
-      continue;
-    }
-    const { ok, status } = await statusOf(url);
-    if (!ok) failures.push(`${where}: ${url} answered ${status}`);
+  const failures = await failuresFrom([...externalUrls(texts)], 0);
+  assert.deepEqual(
+    failures,
+    [],
+    "external links must resolve; fix or remove them",
+  );
+}
+
+/**
+ * Failures for `entries[index]` onward, checked one at a time, in order.
+ * @param {[string, string][]} entries @param {number} index
+ * @returns {Promise<string[]>}
+ */
+async function failuresFrom(entries, index) {
+  const entry = entries[index];
+  if (entry === undefined) return [];
+  const failure = await linkFailure(...entry);
+  const rest = await failuresFrom(entries, index + 1);
+  return failure === undefined ? rest : [failure, ...rest];
+}
+
+/**
+ * Why one external link fails, or undefined when it passes or is unchecked.
+ * @param {string} url @param {string} where
+ * @returns {Promise<string | undefined>}
+ */
+async function linkFailure(url, where) {
+  if (BOT_CHECKED.has(url)) {
+    console.info(
+      `UNCHECKED ${url} (${where}): bot check blocks CI; verify by hand`,
+    );
+    return;
   }
-  assert.deepEqual(failures, [], "external links must resolve; fix or remove them");
+  const npm = NPM_SITE.exec(url);
+  if (npm) return npmFailure(String(npm[1]), where);
+  const { ok, status } = await statusOf(url);
+  return ok ? undefined : `${where}: ${url} answered ${status}`;
+}
+
+/**
+ * Why an npmjs.com package link fails: the package is not on the registry.
+ * @param {string} name @param {string} where
+ */
+function npmFailure(name, where) {
+  try {
+    const out = execFileSync("npm", ["view", name, "name"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+    return out === name ? undefined : `${where}: ${name} is not on npm`;
+  } catch {
+    return `${where}: npm view ${name} failed`;
+  }
 }
 
 /** Summary, when to use, links to the reference and errors, ecosystem block. @param {string} llms @param {string} name */
@@ -517,7 +580,10 @@ function checkLlms(llms, name) {
   assert.ok(llms.includes("](./docs/API.md)"), "llms.txt: link ./docs/API.md");
   const errors = "](./README.md#errors-and-fixes)";
   assert.ok(llms.includes(errors), "llms.txt: link the errors table");
-  assert.ok(llms.endsWith(ecosystem(name)), "llms.txt must end with the exact ## Ecosystem block (see ecosystem())");
+  assert.ok(
+    llms.endsWith(ecosystem(name)),
+    "llms.txt must end with the exact ## Ecosystem block (see ecosystem())",
+  );
   const index = llms.split(`${OSS}/llms.txt`).length - 1;
   assert.equal(index, 1, "llms.txt links the package index once");
 }
@@ -589,26 +655,45 @@ function checkMetadata({ description, keywords }) {
 function checkIdentity(texts, parts, metadata) {
   const description = String(metadata.description);
   const readme = String(texts["README.md"]);
+  assert.equal(
+    introSentence(readme),
+    description,
+    "README line under the title must equal package.json description",
+  );
+  const summary = String(texts["llms.txt"]).split("\n");
+  assert.ok(summary.includes(`> ${description}`), "llms.txt: > <description>");
+  const url = repositoryUrl(metadata.repository);
+  const name = metadata.name.split("/").at(-1) ?? metadata.name;
+  const body = section(parts, "Links").body.trim();
+  assert.equal(
+    body,
+    links(name, url),
+    "README ## Links must be exactly the shared block (see links())",
+  );
+  assert.ok(
+    readme.endsWith(footer(name)),
+    "README must end with the exact vllnt footer (see footer())",
+  );
+}
+
+/** The README text between the title and the first section, on one line. @param {string} readme */
+function introSentence(readme) {
   const title = readme.indexOf("\n");
-  const intro = readme
+  return readme
     .slice(title, readme.indexOf("\n## ", title))
-    .replace(
+    .replaceAll(
       /!\[[^\]]*\]\(https:\/\/raw\.githubusercontent\.com\/vllnt\/[^)]+\/\.github\/assets\/thumbnail\.png\)/g,
       "",
     )
-    .trim();
-  const sentence = intro.replaceAll(/\s*\n\s*/gu, " ");
-  assert.equal(sentence, description, "README line under the title must equal package.json description");
-  const summary = String(texts["llms.txt"]).split("\n");
-  assert.ok(summary.includes(`> ${description}`), "llms.txt: > <description>");
-  const { repository } = metadata;
+    .trim()
+    .replaceAll(/\s*\n\s*/gu, " ");
+}
+
+/** The repository web URL from package.json. @param {Repository | undefined} repository */
+function repositoryUrl(repository) {
   const source = typeof repository === "object" ? repository.url : repository;
   assert.ok(typeof source === "string", "package.json needs repository.url");
-  const url = source.replace(/^git\+/u, "").replace(/\.git$/u, "");
-  const name = metadata.name.split("/").at(-1) ?? metadata.name;
-  const body = section(parts, "Links").body.trim();
-  assert.equal(body, links(name, url), "README ## Links must be exactly the shared block (see links())");
-  assert.ok(readme.endsWith(footer(name)), "README must end with the exact vllnt footer (see footer())");
+  return source.replace(/^git\+/u, "").replace(/\.git$/u, "");
 }
 
 /** Shipped docs keyed by package-relative path. @param {string} installed */
@@ -621,6 +706,13 @@ function readTexts(installed) {
     files.map((file) => [file, readFileSync(join(installed, file), "utf8")]),
   );
 }
+
+/** The markdown table rows of a section body. @param {string} body */
+const tableRows = (body) =>
+  body
+    .split("\n")
+    .filter((line) => line.startsWith("|"))
+    .join("\n");
 
 /**
  * Checks README.md, llms.txt and docs/ of an installed package and returns
@@ -646,10 +738,7 @@ export async function checkDocumentation(installed, consumer, options = {}) {
   checkLinks(installed, texts);
   checkApi(consumer, metadata, {
     headings: anchors(reference),
-    table: section(parts, "API")
-      .body.split("\n")
-      .filter((line) => line.startsWith("|"))
-      .join("\n"),
+    table: tableRows(section(parts, "API").body),
   });
   checkErrorCodes(
     installed,
@@ -717,23 +806,15 @@ const modulesOf = (examples) =>
     .map((path) => path.slice("convex/".length, -".ts".length));
 
 /**
- * Stub `convex/_generated` files typed from the README examples: `api` and
- * `internal` from the example modules, `components` from their mounts.
- * @param {string} installed @param {{ code: string, path: string }[]} examples
- * @returns {Record<string, string>}
+ * The stub `convex/_generated/api.ts`: `api` and `internal` typed from the
+ * example modules, `components` from their mounts.
+ * @param {string} name @param {string[]} modules @param {string[]} mountNames
  */
-export function convexHost(installed, examples) {
-  /** @type {{ name: string }} */
-  const { name } = JSON.parse(
-    readFileSync(join(installed, "package.json"), "utf8"),
-  );
-  const modules = modulesOf(examples);
+function apiStub(name, modules, mountNames) {
   const fields = modules.map(
     (module, index) => `"${module}": typeof m${String(index)};`,
   );
-  const mounts = mountsOf(installed, examples).map(
-    (mount) => `"${mount}": ComponentApi;`,
-  );
+  const mounts = mountNames.map((mount) => `"${mount}": ComponentApi;`);
   const api = [
     `import type { ComponentApi } from "${name}/_generated/component.js";`,
     `import { anyApi, componentsGeneric, type ApiFromModules, type FilterApi, type FunctionReference } from "convex/server";`,
@@ -746,8 +827,24 @@ export function convexHost(installed, examples) {
     `export const internal = anyApi as unknown as FilterApi<FullApi, FunctionReference<any, "internal">>;`,
     `export const components = componentsGeneric() as unknown as { ${mounts.join(" ")} };`,
   ];
+  return `${api.join("\n")}\n`;
+}
+
+/**
+ * Stub `convex/_generated` files typed from the README examples: `api` and
+ * `internal` from the example modules, `components` from their mounts.
+ * @param {string} installed @param {{ code: string, path: string }[]} examples
+ * @returns {Record<string, string>}
+ */
+export function convexHost(installed, examples) {
+  /** @type {{ name: string }} */
+  const { name } = JSON.parse(
+    readFileSync(join(installed, "package.json"), "utf8"),
+  );
+  const modules = modulesOf(examples);
+  const mounts = mountsOf(installed, examples);
   const stubs = {
-    "convex/_generated/api.ts": `${api.join("\n")}\n`,
+    "convex/_generated/api.ts": apiStub(name, modules, mounts),
     "convex/_generated/server.ts": `export { internalMutationGeneric as internalMutation, internalQueryGeneric as internalQuery, mutationGeneric as mutation, queryGeneric as query } from "convex/server";\n`,
   };
   // A README that shows its own host schema uses it; otherwise one with a host

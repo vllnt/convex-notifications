@@ -1,7 +1,9 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
+
 import { jsonValue } from "./validators.js";
 
+// eslint-disable-next-line write-good-comments/write-good-comments -- this TSDoc ships in the published .d.ts; rewording waits for the next major
 /**
  * Sandboxed table — one subject's directed inbox. A notification is addressed at
  * a host-opaque `subjectRef` (the recipient), tagged by `type`, and carries
@@ -21,13 +23,13 @@ import { jsonValue } from "./validators.js";
  */
 export default defineSchema({
   notifications: defineTable({
+    createdAt: v.number(),
     notificationId: v.string(),
-    subjectRef: v.string(),
-    type: v.string(),
     payload: v.optional(jsonValue),
     read: v.boolean(),
     readAt: v.optional(v.number()),
-    createdAt: v.number(),
+    subjectRef: v.string(),
+    type: v.string(),
   })
     .index("by_notification_id", ["notificationId"])
     .index("by_subject_created", ["subjectRef", "createdAt"])
