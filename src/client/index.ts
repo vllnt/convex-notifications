@@ -25,14 +25,12 @@ import type {
  * host validator over it at its typed boundary.
  */
 type RawView = {
-  /* eslint-disable perfectionist/sort-object-types -- member order is emitted into the published .d.ts; a one-line disable cannot hold this order because perfectionist pins disabled members */
+  createdAt: number;
   notificationId: string;
-  subjectRef: string;
-  type: string;
   payload?: unknown;
   readAt?: number;
-  createdAt: number;
-  /* eslint-enable perfectionist/sort-object-types */
+  subjectRef: string;
+  type: string;
 };
 
 /**
@@ -48,14 +46,18 @@ export interface NotificationsComponent {
       "mutation",
       "internal",
       {
+        maxFanOut: number;
+        payload?: unknown;
         subjectRefs: string[];
         type: string;
-        // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
-        payload?: unknown;
-        // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
-        maxFanOut: number;
       },
       { notificationIds: string[] }
+    >;
+    markAllRead: FunctionReference<
+      "mutation",
+      "internal",
+      { batch: number; subjectRef: string },
+      number
     >;
     markRead: FunctionReference<
       "mutation",
@@ -63,19 +65,10 @@ export interface NotificationsComponent {
       { notificationId: string; subjectRef?: string },
       null
     >;
-    // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
-    markAllRead: FunctionReference<
-      "mutation",
-      "internal",
-      // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
-      { subjectRef: string; batch: number },
-      number
-    >;
     purge: FunctionReference<
       "mutation",
       "internal",
-      // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
-      { before?: number; batch: number },
+      { batch: number; before?: number },
       number
     >;
   };
@@ -84,17 +77,15 @@ export interface NotificationsComponent {
       "query",
       "internal",
       { notificationId: string; subjectRef?: string },
-      // eslint-disable-next-line perfectionist/sort-union-types -- member order is emitted into the published .d.ts; reordering waits for the next major
-      RawView | null
+      null | RawView
     >;
     list: FunctionReference<
       "query",
       "internal",
       {
+        paginationOpts: PaginationOptions;
         subjectRef: string;
         unreadOnly: boolean;
-        // eslint-disable-next-line perfectionist/sort-object-types -- member order is emitted into the published .d.ts; reordering waits for the next major
-        paginationOpts: PaginationOptions;
       },
       PaginationResult<RawView>
     >;
@@ -107,7 +98,7 @@ export interface NotificationsComponent {
   };
 }
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- the interface is emitted into the published .d.ts; a type alias would drop declaration merging for consumers
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the emitted .d.ts, which stays identical
 interface RunQueryCtx {
   // eslint-disable-next-line @typescript-eslint/naming-convention -- the type parameter name is emitted into the published .d.ts; renaming waits for the next major
   runQuery<Q extends FunctionReference<"query", "internal">>(
@@ -116,7 +107,7 @@ interface RunQueryCtx {
   ): Promise<FunctionReturnType<Q>>;
 }
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- the interface is emitted into the published .d.ts; a type alias would drop declaration merging for consumers
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the emitted .d.ts, which stays identical
 interface RunMutationCtx {
   // eslint-disable-next-line @typescript-eslint/naming-convention -- the type parameter name is emitted into the published .d.ts; renaming waits for the next major
   runMutation<M extends FunctionReference<"mutation", "internal">>(
@@ -323,8 +314,8 @@ export class Notifications<TPayload = unknown> {
    */
   purge(
     ctx: RunMutationCtx,
-    // eslint-disable-next-line perfectionist/sort-object-types, unicorn/prevent-abbreviations -- member order is emitted into the published .d.ts; reordering waits for the next major; the parameter name is emitted into the published .d.ts; renaming waits for the next major
-    opts: { before?: number; batch?: number } = {},
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- the parameter name is emitted into the published .d.ts; renaming waits for the next major
+    opts: { batch?: number; before?: number } = {},
   ): Promise<number> {
     return ctx.runMutation(this.component.mutations.purge, {
       batch: opts.batch ?? DEFAULT_PURGE_BATCH,

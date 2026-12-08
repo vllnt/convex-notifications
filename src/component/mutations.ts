@@ -136,12 +136,10 @@ function requireStoredRef(value: string, code: string, name: string): void {
  */
 export const deliver = mutation({
   args: {
+    maxFanOut: v.number(),
+    payload: v.optional(jsonValue),
     subjectRefs: v.array(v.string()),
     type: v.string(),
-    // eslint-disable-next-line perfectionist/sort-objects -- member order is emitted into the published .d.ts; reordering waits for the next major
-    payload: v.optional(jsonValue),
-    // eslint-disable-next-line perfectionist/sort-objects -- member order is emitted into the published .d.ts; reordering waits for the next major
-    maxFanOut: v.number(),
   },
   handler: async (ctx, args) => {
     assertFanOut(args.subjectRefs.length, args.maxFanOut);
@@ -229,8 +227,7 @@ export const markRead = mutation({
  * @returns the count marked in this pass.
  */
 export const markAllRead = mutation({
-  // eslint-disable-next-line perfectionist/sort-objects -- member order is emitted into the published .d.ts; reordering waits for the next major
-  args: { subjectRef: v.string(), batch: v.number() },
+  args: { batch: v.number(), subjectRef: v.string() },
   handler: async (ctx, args) => {
     validateBatch(args.batch);
     requireText(args.subjectRef, "INVALID_SUBJECT_REF", "subjectRef");
@@ -273,8 +270,7 @@ export const markAllRead = mutation({
  * automatically.
  */
 export const purge = mutation({
-  // eslint-disable-next-line perfectionist/sort-objects -- member order is emitted into the published .d.ts; reordering waits for the next major
-  args: { before: v.optional(v.number()), batch: v.number() },
+  args: { batch: v.number(), before: v.optional(v.number()) },
   handler: async (ctx, args) => {
     validateBatch(args.batch);
     if (args.before !== undefined && !Number.isFinite(args.before)) {

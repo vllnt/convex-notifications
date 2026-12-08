@@ -23,15 +23,13 @@ import { jsonValue } from "./validators.js";
  */
 export default defineSchema({
   notifications: defineTable({
-    /* eslint-disable perfectionist/sort-objects -- member order is emitted into the published .d.ts; a one-line disable cannot hold this order because perfectionist pins disabled members */
+    createdAt: v.number(),
     notificationId: v.string(),
-    subjectRef: v.string(),
-    type: v.string(),
     payload: v.optional(jsonValue),
     read: v.boolean(),
     readAt: v.optional(v.number()),
-    createdAt: v.number(),
-    /* eslint-enable perfectionist/sort-objects */
+    subjectRef: v.string(),
+    type: v.string(),
   })
     .index("by_notification_id", ["notificationId"])
     .index("by_subject_created", ["subjectRef", "createdAt"])

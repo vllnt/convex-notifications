@@ -61,10 +61,9 @@ export const get = query({
  */
 export const list = query({
   args: {
+    paginationOpts: paginationOptsValidator,
     subjectRef: v.string(),
     unreadOnly: v.boolean(),
-    // eslint-disable-next-line perfectionist/sort-objects -- member order is emitted into the published .d.ts; reordering waits for the next major
-    paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
     const result = args.unreadOnly

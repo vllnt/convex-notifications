@@ -20,12 +20,10 @@ export const jsonValue = v.any();
  * notification was marked read, absent while unread.
  */
 export const notificationView = v.object({
-  /* eslint-disable perfectionist/sort-objects -- member order is emitted into the published .d.ts; a one-line disable cannot hold this order because perfectionist pins disabled members */
+  createdAt: v.number(),
   notificationId: v.string(),
-  subjectRef: v.string(),
-  type: v.string(),
   payload: v.optional(jsonValue),
   readAt: v.optional(v.number()),
-  createdAt: v.number(),
-  /* eslint-enable perfectionist/sort-objects */
+  subjectRef: v.string(),
+  type: v.string(),
 });
